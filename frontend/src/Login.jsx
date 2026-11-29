@@ -3,137 +3,275 @@ import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import { API } from './config';
 import { useToast, apiError } from './Toast';
-import { isBlank, isEmail } from './validation';
+import { isBlank } from './validation';
+import { usePortalStore } from './data/portalStore';
+
+const ROLE_ROUTES = {
+  'super-admin': '/super-admin',
+  hr: '/hr',
+  'team-leader': '/team-leader',
+  employee: '/employee',
+  it: '/it',
+};
+
+const ROLE_PASSWORDS = {
+  'super-admin': 'admin123',
+  hr: 'hr123',
+  'team-leader': 'tl123',
+  employee: 'emp123',
+  it: 'it123',
+};
 
 const Login = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const [mode, setMode] = useState('intern'); // 'intern' | 'admin'
-  const [intern, setIntern] = useState({ email: '', internId: '' });
+  const { store } = usePortalStore();
+
+  const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
-  const switchMode = (m) => {
-    setMode(m);
-    setError('');
+  const persistSession = (role, user, token = '') => {
+    localStorage.setItem('portalRole', role);
+    localStorage.setItem('portalUserName', user.name);
+    localStorage.setItem('portalUserEmail', user.email);
+    localStorage.setItem('portalUserId', user.id);
+    if (token) {
+      localStorage.setItem('portalToken', token);
+    }
+
+    if (role === 'super-admin') {
+      localStorage.setItem('adminToken', token || 'admin');
+    } else if (role === 'team-leader') {
+      localStorage.setItem('internId', user.id);
+      localStorage.setItem('internName', user.name);
+      localStorage.setItem('isTeamLeader', 'true');
+    } else if (role === 'employee') {
+      localStorage.setItem('internId', user.id);
+      localStorage.setItem('internName', user.name);
+      localStorage.removeItem('isTeamLeader');
+    }
   };
 
-  const validate = () => {
-    if (mode === 'admin') {
-      if (isBlank(password)) return 'Please enter the admin password.';
-      return '';
+  const resolvePortalAccount = (rawId) => {
+    const val = rawId.trim().toLowerCase();
+
+    if (val === 'admin' || val === 'superadmin' || val === 'emp-2026-0001' || val.startsWith('superadmin@') || val.startsWith('admin@')) {
+      return {
+        role: 'super-admin',
+        name: 'Vikramaditya Rao',
+        email: val.includes('@') ? val : 'superadmin@gspl.in',
+        id: 'EMP-2026-0001',
+      };
     }
-    if (isBlank(intern.email) || isBlank(intern.internId)) return 'Email and Intern ID are both required.';
-    if (!isEmail(intern.email)) return 'Enter a valid email address.';
-    return '';
+
+    if (val === 'hr' || val === 'emp-2026-0002' || val.startsWith('hr@')) {
+      return {
+        role: 'hr',
+        name: 'Neha Kapoor',
+        email: val.includes('@') ? val : 'hr@gspl.in',
+        id: 'EMP-2026-0002',
+      };
+    }
+
+    if (val === 'it' || val === 'emp-2026-0005' || val.startsWith('it@') || val.startsWith('it-ops@')) {
+      return {
+        role: 'it',
+        name: 'Siddharth Menon',
+        email: val.includes('@') ? val : 'it@gspl.in',
+        id: 'EMP-2026-0005',
+      };
+    }
+
+    if (
+      val === 'tl' ||
+      val === 'emp-2026-0003' ||
+      val === 'aarav@gspl.in' ||
+      val === 'teamleader@gspl.in' ||
+      val.startsWith('tl-')
+    ) {
+      return {
+        role: 'team-leader',
+        name: 'Aarav Sharma',
+        email: val.includes('@') ? val : 'aarav@gspl.in',
+        id: val.startsWith('tl-') ? rawId.trim().toUpperCase() : 'EMP-2026-0003',
+      };
+    }
+
+    if (val === 'emp-2026-0007' || val === 'meera@gspl.in') {
+      return {
+        role: 'team-leader',
+        name: 'Meera Iyer',
+        email: 'meera@gspl.in',
+        id: 'EMP-2026-0007',
+      };
+    }
+
+    const staffMatch = (store.applications || []).find(
+      (a) =>
+        a.status === 'approved' &&
+        ((a.email && a.email.toLowerCase() === val) ||
+          (a.internId && a.internId.toLowerCase() === val))
+    );
+
+    if (staffMatch) {
+      return {
+        role: staffMatch.isSuperAdmin ? 'super-admin' : staffMatch.isTeamLeader ? 'team-leader' : 'employee',
+        name: staffMatch.name,
+        email: staffMatch.email,
+        id: staffMatch.internId,
+      };
+    }
+
+    return {
+      role: 'employee',
+      name: val.includes('@') ? val.split('@')[0] : 'GSPL Employee',
+      email: val.includes('@') ? val : `${val}@gspl.in`,
+      id: val.includes('@') ? 'EMP-2026-0004' : rawId.trim().toUpperCase(),
+    };
   };
 
   const submit = async (e) => {
     e.preventDefault();
-    const problem = validate();
-    if (problem) {
-      setError(problem);
-      toast.error(problem);
+    if (isBlank(identifier) || isBlank(password)) {
+      const msg = 'Employee Code / Work Email ID and Password are both required.';
+      setError(msg);
+      toast.error(msg);
       return;
     }
+
     setLoading(true);
     setError('');
+
+    const trimmedId = identifier.trim();
+
     try {
-      if (mode === 'admin') {
-        await axios.post(`${API}/api/admin/login`, { password });
-        localStorage.setItem('adminToken', 'admin');
-        toast.success('Welcome back, admin.');
-        navigate('/admin');
-      } else {
-        const res = await axios.post(`${API}/api/intern/login`, intern);
-        localStorage.setItem('internId', res.data.internId);
-        localStorage.setItem('internName', res.data.name);
-        // Team leaders get their own dedicated dashboard.
-        if (res.data.isTeamLeader) {
-          localStorage.setItem('isTeamLeader', 'true');
-          toast.success(`Welcome, ${res.data.name} — Team Leader.`);
-          navigate('/team-leader');
-        } else {
-          localStorage.removeItem('isTeamLeader');
-          toast.success(`Signed in as ${res.data.name}.`);
-          navigate('/intern');
+      // 1. Try unified backend portal login endpoint first
+      try {
+        const portalRes = await axios.post(
+          `${API}/api/portal/login`,
+          { identifier: trimmedId, password },
+          { timeout: 3500 }
+        );
+        if (portalRes.data?.ok && portalRes.data?.role) {
+          const user = {
+            name: portalRes.data.name,
+            email: portalRes.data.email,
+            id: portalRes.data.id,
+          };
+          persistSession(portalRes.data.role, user, portalRes.data.token);
+          toast.success(`Welcome, ${user.name}.`);
+          navigate(ROLE_ROUTES[portalRes.data.role] || '/employee');
+          setLoading(false);
+          return;
+        }
+      } catch (portalErr) {
+        // Only fall back when the server is unreachable or doesn't expose /api/portal/login yet.
+        if (portalErr.response && portalErr.response.status !== 404) {
+          throw portalErr;
         }
       }
+
+      // 2. Fallback to legacy backend endpoints + local role credential verification
+      const account = resolvePortalAccount(trimmedId);
+
+      if (account.role === 'super-admin') {
+        try {
+          await axios.post(`${API}/api/admin/login`, { password }, { timeout: 3000 });
+        } catch (err) {
+          if (err.response) throw err;
+          if (password !== ROLE_PASSWORDS['super-admin']) {
+            throw new Error('Invalid Super Admin password.');
+          }
+        }
+      } else if (account.role === 'hr' || account.role === 'it') {
+        if (password !== ROLE_PASSWORDS[account.role]) {
+          throw new Error(`Invalid ${account.role.toUpperCase()} password.`);
+        }
+      } else if (account.role === 'team-leader' || account.role === 'employee') {
+        try {
+          const res = await axios.post(
+            `${API}/api/intern/login`,
+            { email: account.email, internId: account.id, password },
+            { timeout: 3000 }
+          );
+          if (res.data?.internId) {
+            account.id = res.data.internId;
+            account.name = res.data.name || account.name;
+            account.role = res.data.isTeamLeader ? 'team-leader' : 'employee';
+          }
+        } catch (err) {
+          if (err.response && err.response.status !== 404 && err.response.status !== 401) {
+            throw err;
+          }
+        }
+        if (password !== ROLE_PASSWORDS[account.role]) {
+          throw new Error(
+            account.role === 'team-leader'
+              ? 'Invalid Team Leader password.'
+              : 'Invalid Employee password.'
+          );
+        }
+      }
+
+      persistSession(account.role, account);
+      toast.success(`Welcome, ${account.name}.`);
+      navigate(ROLE_ROUTES[account.role] || '/employee');
     } catch (err) {
-      const msg = apiError(err, 'Login failed.');
+      const msg = apiError(err, 'Invalid credentials. Please check your ID/email and password.');
       setError(msg);
       toast.error(msg);
     }
+
     setLoading(false);
   };
 
   return (
     <div className="auth-screen">
-      <button type="button" className="auth-back" onClick={() => navigate('/')} title="Back to home">
-        <span className="material-symbols-outlined">arrow_back</span>
-      </button>
-      <form className="auth-card" onSubmit={submit}>
-        <h1>GSPL</h1>
-        <p className="auth-sub">Sign in to your portal</p>
-
-        <div className="login-toggle">
-          <button
-            type="button"
-            className={mode === 'intern' ? 'active' : ''}
-            onClick={() => switchMode('intern')}
-          >
-            Intern
-          </button>
-          <button
-            type="button"
-            className={mode === 'admin' ? 'active' : ''}
-            onClick={() => switchMode('admin')}
-          >
-            Admin
-          </button>
+      <div className="auth-card auth-card-wide">
+        <div className="auth-brand-badge">
+          {/* <span className="brand-mark" style={{ width: 42, height: 42, fontSize: '0.95rem' }}>GS</span> */}
+          <div>
+            <h1>GSPL Internal Portal</h1>
+            <p className="auth-sub" style={{ marginBottom: 0 }}>Sign in to your Attendance &amp; Operations workspace</p>
+          </div>
         </div>
 
-        {mode === 'intern' ? (
-          <>
+        <form onSubmit={submit} noValidate style={{ marginTop: 22 }}>
+          <div className="form-field" style={{ marginBottom: 14 }}>
+            <label htmlFor="login-identifier">Employee Code / Work Email ID <span className="req">*</span></label>
             <input
-              type="email"
-              placeholder="Email address"
-              value={intern.email}
-              onChange={(e) => setIntern({ ...intern, email: e.target.value })}
-              required
-            />
-            <input
+              id="login-identifier"
               type="text"
-              placeholder="Intern ID (e.g. GSPL-INT-2026-1234)"
-              value={intern.internId}
-              onChange={(e) => setIntern({ ...intern, internId: e.target.value })}
+              placeholder="e.g. EMP-2026-0001 or superadmin@gspl.in"
+              value={identifier}
+              onChange={(e) => setIdentifier(e.target.value)}
+              autoFocus
               required
             />
-          </>
-        ) : (
-          <input
-            type="password"
-            placeholder="Admin password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
-        )}
+          </div>
 
-        {error && <p className="auth-error">{error}</p>}
-        <button type="submit" disabled={loading}>
-          {loading ? 'Signing in…' : 'Log in'}
-        </button>
+          <div className="form-field" style={{ marginBottom: 18 }}>
+            <label htmlFor="login-password">Password <span className="req">*</span></label>
+            <input
+              id="login-password"
+              type="password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
 
-        {mode === 'intern' ? (
-          <p className="auth-hint">
-            Haven't been selected yet? <a href="/">Apply on the home page</a>
-          </p>
-        ) : (
-          <p className="auth-hint"></p>
-        )}
-      </form>
+          {error && <p className="auth-error">{error}</p>}
+
+          <button type="submit" disabled={loading}>
+            <span className="material-symbols-outlined">login</span>
+            {loading ? 'Signing in…' : 'Sign in'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 };

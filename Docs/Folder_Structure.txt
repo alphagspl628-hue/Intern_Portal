@@ -1,0 +1,715 @@
+# Target Architecture, Tech Stack, Folder Structure, Dependencies & Schema Blueprint
+
+**Project:** GSPL Intern Portal  
+**Document Type:** Technical Architecture, Tech Stack, File Structure & Dependency Reference  
+**Associated Analysis Document:** `Docs/SYSTEM_ANALYSIS_TECH_STACK_AND_STRUCTURE.md`  
+**Location:** `Docs/Folder_Structure.txt`
+
+================================================================================
+TABLE OF CONTENTS
+================================================================================
+1. Target Modern Tech Stack Specification
+   1.1 Architecture Blueprint (Modular Decoupled System)
+   1.2 Layer-by-Layer Tech Stack Breakdown
+2. Proposed Target Folder Structure
+   2.1 Target Workspace Structure
+   2.2 Frontend Architecture (frontend/src/)
+   2.3 Backend Architecture (backend/src/)
+3. Complete Dependencies & Libraries Specification
+   3.1 Frontend Packages (frontend/package.json)
+   3.2 Backend Packages (backend/package.json)
+4. Database Schema & Data Modeling Upgrade (Prisma Schema)
+5. Migration & Implementation Strategy
+   5.1 Step 1: Data Migration Script
+   5.2 Step 2: Backward-Compatible API Shims
+   5.3 Step 3: Deployment Architecture
+
+================================================================================
+1. TARGET MODERN TECH STACK SPECIFICATION
+================================================================================
+
+To build an enterprise-grade, scalable, secure, and maintainable platform, the legacy embedded SQLite + PocketBase + CommonJS monolith is replaced with a Modern Decoupled TypeScript Architecture.
+
+--------------------------------------------------------------------------------
+1.1 Architecture Blueprint (Modular Decoupled System)
+--------------------------------------------------------------------------------
+
++-----------------------------------------------------------------------------+
+|                               FRONTEND CLIENT                               |
+|                Vite 6+ | React 19 | TypeScript | Tailwind CSS v4            |
+|       shadcn/ui (Radix UI) | TanStack Query v5 | Zustand | React Hook Form   |
++-----------------------------------------------------------------------------+
+                                      |
+                         HTTP / REST + JWT Cookies
+                         WebSocket (Socket.io)
+                                      v
++-----------------------------------------------------------------------------+
+|                                BACKEND API                                  |
+|                 Node.js 22 LTS | Express 5 | TypeScript                     |
+|           Layered Architecture: Route -> Controller -> Service -> Repo       |
+|                 JWT (HttpOnly) + Argon2 | RBAC Middleware                   |
+|                   Prisma ORM | Zod Schema Validation                        |
++-----------------------------------------------------------------------------+
+         |                       |                       |             |
+         v                       v                       v             v
++-----------------+     +-----------------+     +-------------+ +-------------+
+|    DATABASE     |     | CLOUD STORAGE   |     |    EMAIL    | |  REALTIME   |
+| PostgreSQL      |     | Cloudflare R2   |     | Resend /    | | Socket.io   |
+| (Neon/Supabase) |     | / AWS S3        |     | SendGrid    | | Engine      |
++-----------------+     +-----------------+     +-------------+ +-------------+
+
+--------------------------------------------------------------------------------
+1.2 Layer-by-Layer Tech Stack Breakdown
+--------------------------------------------------------------------------------
+
+• Programming Language:
+  - TypeScript 5.x (Strict Mode) across both frontend and backend.
+  - End-to-end type safety, preventing undefined runtime errors and enabling shared data contracts.
+
+• Frontend Framework:
+  - React 19 + Vite 6+ (SPA)
+  - Blazing-fast HMR builds, tiny production bundles, and instant build times.
+
+• UI & Component Design System:
+  - Tailwind CSS v4 + shadcn/ui (Radix UI primitives).
+  - Accessible, customizable headless components with zero runtime CSS-in-JS overhead. Replaces legacy 24.5 KB monolithic style.css.
+
+• Iconography & Typography:
+  - Lucide React (tree-shakeable modern vector icons replacing Material Symbols font links).
+  - Modern Typography: Inter or Plus Jakarta Sans.
+
+• Client State & Server Cache:
+  - TanStack Query (React Query) v5: Automatic caching, background refetching, and optimistic updates (replaces inefficient 10-second polling loops).
+  - Zustand: Lightweight global client state for tokens, active view role, and navigation sidebar state.
+
+• Form Handling & Validation:
+  - React Hook Form + Zod
+  - High-performance uncontrolled inputs with declarative schema validation matching backend types.
+
+• Data Tables & Analytics:
+  - TanStack Table v8: Multi-column sorting, pagination, and fuzzy search for applicants and interns.
+  - Recharts: Responsive SVG charts for project progress and applicant conversion metrics.
+
+• Backend Runtime & Framework:
+  - Node.js 22 LTS + Express 5 (TypeScript).
+  - Clean modular architecture (Routes -> Controllers -> Services -> Repositories).
+
+• Database & ORM:
+  - PostgreSQL (hosted on Neon Serverless Postgres or Supabase).
+  - Prisma ORM: Relational schemas, strict foreign keys, cascade triggers, migration history, and auto-generated types. Replaces fragile embedded PocketBase SQLite.
+
+• Authentication & Authorization:
+  - JWT (15-min Access Tokens + 7-day Refresh Tokens stored in secure HttpOnly cookies).
+  - Argon2: State-of-the-art password hashing algorithm (resistant to GPU brute-forcing).
+  - Role-Based Access Control (RBAC) middleware: Enforces permissions for ADMIN, TEAM_LEADER, INTERN, and APPLICANT. Eliminates client-only route protection.
+
+• Object File Storage:
+  - Cloudflare R2 or AWS S3 (via @aws-sdk/client-s3).
+  - Pre-signed upload and download URLs. Prevents file loss on server redeploys and eliminates bandwidth egress costs. Replaces local disk storage in backend/uploads/.
+
+• Transactional Email Service:
+  - Resend (or SendGrid / AWS SES) with React Email templates.
+  - High inbox deliverability replacing ad-hoc Vercel proxies and raw Gmail SMTP.
+
+• Real-Time Engine:
+  - Socket.io / Server-Sent Events (SSE).
+  - Real-time task status updates, notification toasts, and meeting sync.
+
+• Security & Hardening:
+  - Helmet (HSTS, CSP headers), CORS whitelist, Express-Rate-Limit (DDoS protection), and Zod request payload sanitization.
+
+================================================================================
+2. PROPOSED TARGET FOLDER STRUCTURE
+================================================================================
+
+The current structure suffers from extreme file bloating (AdminDashboard.jsx at 1,270 lines; server.js at 1,165 lines). Below is the recommended enterprise-ready, modular folder structure separating concerns cleanly.
+
+--------------------------------------------------------------------------------
+2.1 Target Workspace Structure
+--------------------------------------------------------------------------------
+
+Intern_Portal/
+├── Docs/                              # System documentation & specifications
+│   ├── SYSTEM_ANALYSIS_TECH_STACK_AND_STRUCTURE.md
+│   ├── FEATURE_ANALYSIS_AND_ROADMAP.md
+│   └── Folder_Structure.txt
+├── frontend/                          # React + TypeScript + Vite SPA
+├── backend/                           # Express + TypeScript + Prisma API
+├── docker-compose.yml                 # Local development container orchestration
+├── .gitignore                         # Unified gitignore (ignoring node_modules, dist, .env)
+└── README.md                          # Project onboarding & setup instructions
+
+--------------------------------------------------------------------------------
+2.2 Frontend Architecture (frontend/src/)
+--------------------------------------------------------------------------------
+
+frontend/
+├── public/
+│   ├── favicon.ico
+│   └── logo.svg
+├── src/
+│   ├── assets/                        # Static assets, branding graphics, illustrations
+│   │   ├── images/
+│   │   └── illustrations/
+│   ├── components/                    # Reusable UI component library
+│   │   ├── ui/                        # Atomic shadcn/ui components
+│   │   │   ├── button.tsx
+│   │   │   ├── dialog.tsx
+│   │   │   ├── dropdown-menu.tsx
+│   │   │   ├── input.tsx
+│   │   │   ├── table.tsx
+│   │   │   ├── badge.tsx
+│   │   │   ├── select.tsx
+│   │   │   ├── tabs.tsx
+│   │   │   └── toast.tsx
+│   │   ├── common/                    # Shared portal-wide components
+│   │   │   ├── Navbar.tsx
+│   │   │   ├── Sidebar.tsx
+│   │   │   ├── Header.tsx
+│   │   │   ├── ConfirmModal.tsx
+│   │   │   ├── StatusBadge.tsx
+│   │   │   └── EmptyState.tsx
+│   │   ├── forms/                     # Domain-specific form components
+│   │   │   ├── ApplicationForm.tsx
+│   │   │   ├── TaskCreateForm.tsx
+│   │   │   ├── MeetingScheduleModal.tsx
+│   │   │   └── ProjectCreateModal.tsx
+│   │   └── cards/                     # Metric, task, and project summary cards
+│   │       ├── StatCard.tsx
+│   │       ├── TaskKanbanCard.tsx
+│   │       └── ProjectProgressCard.tsx
+│   ├── layouts/                       # Route layout wrappers
+│   │   ├── RootLayout.tsx
+│   │   ├── DashboardLayout.tsx
+│   │   └── AuthLayout.tsx
+│   ├── pages/                         # Route view pages (thin composition layers)
+│   │   ├── landing/                   # Public landing & job applications
+│   │   │   ├── LandingPage.tsx
+│   │   │   └── sections/
+│   │   │       ├── HeroSection.tsx
+│   │   │       ├── AboutSection.tsx
+│   │   │       ├── OpenRolesSection.tsx
+│   │   │       └── ApplicationFormSection.tsx
+│   │   ├── auth/                      # Authentication views
+│   │   │   ├── LoginPage.tsx
+│   │   │   ├── ForgotPasswordPage.tsx
+│   │   │   └── ResetPasswordPage.tsx
+│   │   ├── admin/                     # Admin management views
+│   │   │   ├── AdminOverviewPage.tsx
+│   │   │   ├── ApplicantsPage.tsx
+│   │   │   ├── InternsManagementPage.tsx
+│   │   │   ├── ProjectsPage.tsx
+│   │   │   ├── TasksManagementPage.tsx
+│   │   │   ├── TeamsManagementPage.tsx
+│   │   │   ├── MeetingsPage.tsx
+│   │   │   └── JobRolesPage.tsx
+│   │   ├── team-leader/               # Team leader views
+│   │   │   ├── TeamLeaderDashboardPage.tsx
+│   │   │   ├── TeamMembersPage.tsx
+│   │   │   └── TeamDelegationPage.tsx
+│   │   ├── intern/                    # Intern personal views
+│   │   │   ├── InternDashboardPage.tsx
+│   │   │   ├── InternTasksPage.tsx
+│   │   │   └── InternSchedulePage.tsx
+│   │   └── NotFoundPage.tsx
+│   ├── hooks/                         # Custom React hooks
+│   │   ├── useAuth.ts
+│   │   ├── useApplications.ts
+│   │   ├── useTasks.ts
+│   │   ├── useProjects.ts
+│   │   ├── useMeetings.ts
+│   │   └── useDebounce.ts
+│   ├── services/                      # Axios API client & service wrappers
+│   │   ├── api.ts                     # Central Axios instance with interceptors
+│   │   ├── auth.service.ts
+│   │   ├── applications.service.ts
+│   │   ├── projects.service.ts
+│   │   ├── tasks.service.ts
+│   │   ├── teams.service.ts
+│   │   └── meetings.service.ts
+│   ├── store/                         # Client-side state stores (Zustand)
+│   │   ├── authStore.ts
+│   │   └── uiStore.ts
+│   ├── types/                         # TypeScript interfaces and types
+│   │   ├── user.types.ts
+│   │   ├── application.types.ts
+│   │   ├── project.types.ts
+│   │   ├── task.types.ts
+│   │   ├── team.types.ts
+│   │   └── meeting.types.ts
+│   ├── lib/                           # Utility helpers & configurations
+│   │   ├── utils.ts                   # cn() helper for class merging
+│   │   ├── date.ts                    # Date formatting helpers (date-fns)
+│   │   └── validators.ts              # Zod validation schemas
+│   ├── App.tsx                        # Router configuration & providers
+│   ├── main.tsx                       # Entry point
+│   └── index.css                      # Tailwind base & CSS variables
+├── index.html
+├── package.json
+├── tsconfig.json
+├── vite.config.ts
+└── tailwind.config.ts
+
+--------------------------------------------------------------------------------
+2.3 Backend Architecture (backend/src/)
+--------------------------------------------------------------------------------
+
+backend/
+├── prisma/                            # Database schema & migrations
+│   ├── schema.prisma                  # Data models, relations, and enums
+│   └── migrations/                    # Versioned SQL migrations
+├── src/
+│   ├── config/                        # Environment variables & constants
+│   │   ├── env.ts                     # Type-safe environment parsing with Zod
+│   │   └── database.ts                # PrismaClient singleton instance
+│   ├── constants/                     # Enums, status codes, error messages
+│   │   └── roles.ts
+│   ├── middlewares/                   # Express HTTP middleware pipeline
+│   │   ├── auth.middleware.ts         # JWT verification & claims extraction
+│   │   ├── rbac.middleware.ts         # Role authorization checks (requireRole)
+│   │   ├── validate.middleware.ts     # Zod payload/query validator middleware
+│   │   ├── upload.middleware.ts       # Multer memory storage with file filters
+│   │   ├── rateLimiter.middleware.ts  # Express rate limiter
+│   │   └── errorHandler.middleware.ts # Global centralized error handler
+│   ├── modules/                       # Domain modules (Clean Architecture)
+│   │   ├── auth/
+│   │   │   ├── auth.controller.ts
+│   │   │   ├── auth.service.ts
+│   │   │   ├── auth.routes.ts
+│   │   │   └── auth.schema.ts
+│   │   ├── applications/
+│   │   │   ├── applications.controller.ts
+│   │   │   ├── applications.service.ts
+│   │   │   ├── applications.routes.ts
+│   │   │   └── applications.schema.ts
+│   │   ├── projects/
+│   │   │   ├── projects.controller.ts
+│   │   │   ├── projects.service.ts
+│   │   │   ├── projects.routes.ts
+│   │   │   └── projects.schema.ts
+│   │   ├── tasks/
+│   │   │   ├── tasks.controller.ts
+│   │   │   ├── tasks.service.ts
+│   │   │   ├── tasks.routes.ts
+│   │   │   └── tasks.schema.ts
+│   │   ├── teams/
+│   │   │   ├── teams.controller.ts
+│   │   │   ├── teams.service.ts
+│   │   │   ├── teams.routes.ts
+│   │   │   └── teams.schema.ts
+│   │   ├── meetings/
+│   │   │   ├── meetings.controller.ts
+│   │   │   ├── meetings.service.ts
+│   │   │   ├── meetings.routes.ts
+│   │   │   └── meetings.schema.ts
+│   │   └── roles/
+│   │       ├── roles.controller.ts
+│   │       ├── roles.service.ts
+│   │       ├── roles.routes.ts
+│   │       └── roles.schema.ts
+│   ├── services/                      # Shared infrastructure services
+│   │   ├── storage.service.ts         # Cloudflare R2 / AWS S3 client
+│   │   ├── mail.service.ts            # Resend / Nodemailer transactional email
+│   │   └── idGenerator.service.ts     # Collision-safe sequential ID generator
+│   ├── utils/                         # Helper functions
+│   │   ├── apiResponse.ts             # Standardized JSON response envelope
+│   │   └── logger.ts                  # Structured logging (Pino or Winston)
+│   ├── app.ts                         # Express app configuration & middleware wiring
+│   └── server.ts                      # HTTP server lifecycle & graceful shutdown
+├── .env.example
+├── package.json
+├── tsconfig.json
+└── nodemon.json
+
+================================================================================
+3. COMPLETE DEPENDENCIES & LIBRARIES SPECIFICATION
+================================================================================
+
+Below is the definitive, curated package list required for the upgraded stack.
+
+--------------------------------------------------------------------------------
+3.1 Frontend Packages (frontend/package.json)
+--------------------------------------------------------------------------------
+
+```json
+{
+  "name": "gspl-intern-portal-frontend",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@hookform/resolvers": "^3.9.1",
+    "@radix-ui/react-avatar": "^1.1.2",
+    "@radix-ui/react-dialog": "^1.1.5",
+    "@radix-ui/react-dropdown-menu": "^2.1.5",
+    "@radix-ui/react-label": "^2.1.1",
+    "@radix-ui/react-popover": "^1.1.5",
+    "@radix-ui/react-select": "^2.1.5",
+    "@radix-ui/react-separator": "^1.1.1",
+    "@radix-ui/react-slot": "^1.1.1",
+    "@radix-ui/react-tabs": "^1.1.2",
+    "@radix-ui/react-tooltip": "^1.1.7",
+    "@tanstack/react-query": "^5.66.0",
+    "@tanstack/react-table": "^8.21.2",
+    "axios": "^1.7.9",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.0.0",
+    "date-fns": "^4.1.0",
+    "framer-motion": "^12.4.7",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.54.2",
+    "react-router-dom": "^7.2.0",
+    "recharts": "^2.15.1",
+    "sonner": "^2.0.1",
+    "tailwind-merge": "^3.0.1",
+    "tailwindcss-animate": "^1.0.7",
+    "zod": "^3.24.2",
+    "zustand": "^5.0.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.4",
+    "@types/react": "^19.0.8",
+    "@types/react-dom": "^19.0.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.5.2",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  }
+}
+```
+
+Package Rationales (Frontend):
+- @tanstack/react-query: Eliminates manual setInterval polling with intelligent caching, automatic background revalidation, query invalidation on mutations, and optimistic updates.
+- @tanstack/react-table: Enables enterprise-grade data tables with multi-column sorting, pagination, and fuzzy searching for the applicants and intern directories.
+- react-hook-form + zod + @hookform/resolvers: Guarantees type-safe client-side form validation matching server schemas with zero unnecessary re-renders.
+- sonner: Modern, animated toast notification system replacing fragile custom toast elements.
+- lucide-react: Replaces unbundled Google Fonts Material Symbols web font with tree-shakeable vector icons.
+- zustand: Ultra-lightweight global state manager for user session tokens, active role view, and sidebar collapse states.
+
+--------------------------------------------------------------------------------
+3.2 Backend Packages (backend/package.json)
+--------------------------------------------------------------------------------
+
+```json
+{
+  "name": "gspl-intern-portal-backend",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "dev": "nodemon --watch src --exec ts-node src/server.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@prisma/client": "^6.3.1",
+    "argon2": "^0.41.1",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^5.0.1",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^1.4.5-lts.1",
+    "pino": "^9.6.0",
+    "pino-http": "^10.4.0",
+    "resend": "^4.1.2",
+    "socket.io": "^4.8.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.8",
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.0",
+    "@types/jsonwebtoken": "^9.0.8",
+    "@types/multer": "^1.4.12",
+    "@types/node": "^22.13.4",
+    "nodemon": "^3.1.9",
+    "prisma": "^6.3.1",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.3"
+  }
+}
+```
+
+Package Rationales (Backend):
+- @prisma/client & prisma: Auto-generated type-safe queries, relational schema migrations, connection pooling, and introspection. Replaces raw PocketBase queries.
+- argon2: The gold standard for modern password hashing (winner of the Password Hashing Competition), far superior and more resistant to GPU brute-forcing than standard bcrypt.
+- jsonwebtoken: Issues signed, cryptographically verifiable Access (15m) and Refresh (7d) tokens with user ID, role, and permissions encoded.
+- @aws-sdk/client-s3 & @aws-sdk/s3-request-presigner: Connects to Cloudflare R2 or AWS S3 to upload files and generate secure, time-limited download URLs.
+- resend: Modern, highly reliable transactional email SDK that directly replaces the ad-hoc Vercel email proxy.
+- helmet & express-rate-limit: Security headers (HSTS, CSP, X-Frame-Options) and rate-limiting against automated brute force and DDoS on public submission routes.
+- pino & pino-http: Ultra-fast structured JSON logging for request tracking and observability.
+
+================================================================================
+4. DATABASE SCHEMA & DATA MODELING UPGRADE (PRISMA SCHEMA)
+================================================================================
+
+Rather than mutating user IDs and storing relation arrays in loose JSON fields, the relational PostgreSQL + Prisma schema establishes strict foreign keys, enums, timestamps, and indexes.
+
+File: backend/prisma/schema.prisma
+
+```prisma
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  TEAM_LEADER
+  INTERN
+  APPLICANT
+}
+
+enum ApplicationStatus {
+  PENDING
+  REVIEWING
+  INTERVIEW_SCHEDULED
+  APPROVED
+  REJECTED
+}
+
+enum ProjectStatus {
+  ACTIVE
+  COMPLETED
+  ON_HOLD
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum MeetingScope {
+  INDIVIDUAL
+  TEAM
+  SUBSET
+}
+
+model User {
+  id              String            @id @default(uuid())
+  email           String            @unique
+  passwordHash    String?
+  name            String
+  phone           String?
+  college         String?
+  graduationYear  String?
+  role            Role              @default(APPLICANT)
+  internId        String?           @unique // e.g. GSPL-INT-2026-0001 (Immutable!)
+  isTeamLeader    Boolean           @default(false)
+  approvedAt      DateTime?
+  avatarUrl       String?
+  
+  // Relations
+  application     Application?
+  assignedTasks   Task[]            @relation("AssignedInternTasks")
+  createdTasks    Task[]            @relation("CreatedTasks")
+  ledTeams        Team[]            @relation("TeamLeader")
+  viceLedTeams    Team[]            @relation("TeamViceLeader")
+  teamMemberships TeamMember[]
+  projectMembers  ProjectMember[]
+  meetingsCreated Meeting[]         @relation("MeetingCreator")
+  meetingInvites  MeetingAttendee[]
+  
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([email])
+  @@index([internId])
+}
+
+model Application {
+  id              String            @id @default(uuid())
+  userId          String            @unique
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appliedRoleId   String
+  appliedRole     JobRole           @relation(fields: [appliedRoleId], references: [id])
+  resumeUrl       String            // Cloudflare R2 / S3 path
+  status          ApplicationStatus @default(PENDING)
+  notes           String?
+  
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+}
+
+model JobRole {
+  id           String        @id @default(uuid())
+  title        String
+  department   String
+  description  String
+  openings     Int           @default(1)
+  isActive     Boolean       @default(true)
+  applications Application[]
+
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+}
+
+model Project {
+  id          String          @id @default(uuid())
+  name        String
+  description String?
+  status      ProjectStatus   @default(ACTIVE)
+  deadline    DateTime?
+  members     ProjectMember[]
+  tasks       Task[]
+
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+}
+
+model ProjectMember {
+  id        String   @id @default(uuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  assignedAt DateTime @default(now())
+
+  @@unique([projectId, userId])
+}
+
+model Team {
+  id           String       @id @default(uuid())
+  name         String
+  description  String?
+  leaderId     String?
+  leader       User?        @relation("TeamLeader", fields: [leaderId], references: [id], onDelete: SetNull)
+  viceLeaderId String?
+  viceLeader   User?        @relation("TeamViceLeader", fields: [viceLeaderId], references: [id], onDelete: SetNull)
+  members      TeamMember[]
+  meetings     Meeting[]
+
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+}
+
+model TeamMember {
+  id       String   @id @default(uuid())
+  teamId   String
+  team     Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId   String
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt DateTime @default(now())
+
+  @@unique([teamId, userId])
+}
+
+model Task {
+  id          String       @id @default(uuid())
+  title       String
+  description String?
+  status      TaskStatus   @default(TODO)
+  priority    TaskPriority @default(MEDIUM)
+  dueDate     DateTime?
+  
+  projectId   String?
+  project     Project?     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  assigneeId  String
+  assignee    User         @relation("AssignedInternTasks", fields: [assigneeId], references: [id], onDelete: Cascade)
+  
+  creatorId   String?
+  creator     User?        @relation("CreatedTasks", fields: [creatorId], references: [id], onDelete: SetNull)
+
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@index([assigneeId])
+  @@index([projectId])
+}
+
+model Meeting {
+  id          String            @id @default(uuid())
+  title       String
+  scope       MeetingScope      @default(INDIVIDUAL)
+  scheduledAt DateTime
+  link        String?           // Google Meet / Zoom URL
+  notes       String?
+  status      String            @default("scheduled")
+  
+  creatorId   String?
+  creator     User?             @relation("MeetingCreator", fields: [creatorId], references: [id], onDelete: SetNull)
+  
+  teamId      String?
+  team        Team?             @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  
+  attendees   MeetingAttendee[]
+
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model MeetingAttendee {
+  id        String   @id @default(uuid())
+  meetingId String
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, userId])
+}
+```
+
+================================================================================
+5. MIGRATION & IMPLEMENTATION STRATEGY
+================================================================================
+
+To transition safely from the legacy prototype to the production architecture without downtime or lost data:
+
+Phase 1: Setup Database (PostgreSQL + Prisma) | Implement Auth Module (JWT + RBAC) | Configure Cloud Storage (S3/R2)
+Phase 2: Migrate PocketBase data to PostgreSQL | Refactor Express Endpoints into Modules | Implement Zod Validation
+Phase 3: Reorganize Frontend into Components & Hooks | Implement React Query & shadcn/ui | Remove Monolithic Dashboards
+Phase 4: End-to-End Testing | Staging Deployment | Production Cutover & DNS Switch
+
+--------------------------------------------------------------------------------
+5.1 Step 1: Data Migration Script (scripts/migrate-pocketbase.ts)
+--------------------------------------------------------------------------------
+1. Connect to http://127.0.0.1:8090 using the existing PocketBase SDK.
+2. Read all records from applications, projects, teams, tasks, and meetings.
+3. Normalize each record and insert into PostgreSQL using Prisma transactions.
+4. Move local resume files from backend/uploads/ to Cloudflare R2 / AWS S3 buckets.
+
+--------------------------------------------------------------------------------
+5.2 Step 2: Backward-Compatible API Shims
+--------------------------------------------------------------------------------
+- Expose the new modular routes under /api/v2/ while leaving existing routes running on Express during frontend component refactoring.
+
+--------------------------------------------------------------------------------
+5.3 Step 3: Deployment Architecture
+--------------------------------------------------------------------------------
+- Frontend: Deployed to Vercel or Cloudflare Pages (edge CDN distribution, SSL, preview branches).
+- Backend: Deployed as a Docker container on Render, Railway, or AWS ECS/App Runner.
+- Database: Hosted on Neon Serverless Postgres or Supabase.
+- Object Storage: Cloudflare R2 (zero bandwidth egress fees).
+- Email: Resend transactional API with custom SPF/DKIM verification.

@@ -1,23 +1,28 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
-import LandingPage from './LandingPage'
 import Login from './Login'
-import AdminDashboard from './AdminDashboard'
-import InternDashboard from './InternDashboard'
+import SuperAdminDashboard from './pages/SuperAdminDashboard'
+import HRDashboard from './pages/HRDashboard'
 import TeamLeaderDashboard from './TeamLeaderDashboard'
+import EmployeeDashboard from './pages/EmployeeDashboard'
+import ITDashboard from './pages/ITDashboard'
 import NotFound from './NotFound'
 
 function App() {
   return (
     <div className="app">
       <Routes>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={<Login />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/admin" element={<AdminDashboard />} />
-        <Route path="/intern" element={<InternDashboard />} />
+        <Route path="/super-admin" element={<SuperAdminDashboard />} />
+        <Route path="/admin" element={<SuperAdminDashboard />} />
+        <Route path="/hr" element={<HRDashboard />} />
         <Route path="/team-leader" element={<TeamLeaderDashboard />} />
+        <Route path="/employee" element={<EmployeeDashboard />} />
+        <Route path="/intern" element={<EmployeeDashboard />} />
+        <Route path="/it" element={<ITDashboard />} />
         {/* Backwards-compatible aliases */}
-        <Route path="/dashboard" element={<Navigate to="/admin" replace />} />
-        <Route path="/intern-login" element={<Navigate to="/login" replace />} />
+        <Route path="/dashboard" element={<Navigate to="/super-admin" replace />} />
+        <Route path="/intern-login" element={<Navigate to="/" replace />} />
         {/* Catch-all 404 for any unknown URL */}
         <Route path="*" element={<NotFound />} />
       </Routes>

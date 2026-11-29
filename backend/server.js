@@ -981,6 +981,93 @@ app.get('/api/applications/:id/resume', async (req, res) => {
 // Auth
 // ---------------------------------------------------------------------------
 
+const PORTAL_PASSWORDS = {
+  'super-admin': ADMIN_PASSWORD,
+  hr: process.env.HR_PASSWORD || 'hr123',
+  'team-leader': process.env.TL_PASSWORD || 'tl123',
+  employee: process.env.EMP_PASSWORD || 'emp123',
+  it: process.env.IT_PASSWORD || 'it123',
+};
+
+const PORTAL_ACCOUNTS = [
+  { id: 'EMP-2026-0001', email: 'superadmin@gspl.in', name: 'Vikramaditya Rao', role: 'super-admin', aliases: ['admin', 'superadmin', 'admin@gspl.in'] },
+  { id: 'EMP-2026-0002', email: 'hr@gspl.in', name: 'Neha Kapoor', role: 'hr', aliases: ['hr'] },
+  { id: 'EMP-2026-0003', email: 'aarav@gspl.in', name: 'Aarav Sharma', role: 'team-leader', aliases: ['tl', 'teamleader@gspl.in'] },
+  { id: 'EMP-2026-0004', email: 'priya@gspl.in', name: 'Priya Nair', role: 'employee', aliases: [] },
+  { id: 'EMP-2026-0005', email: 'it@gspl.in', name: 'Siddharth Menon', role: 'it', aliases: ['it', 'it-ops@gspl.in'] },
+  { id: 'EMP-2026-0006', email: 'rohan@gspl.in', name: 'Rohan Kulkarni', role: 'employee', aliases: [] },
+  { id: 'EMP-2026-0007', email: 'meera@gspl.in', name: 'Meera Iyer', role: 'team-leader', aliases: [] },
+];
+
+// Unified portal login — supports Employee Code or Work Email ID + Password
+app.post('/api/portal/login', async (req, res) => {
+  try {
+    const rawId = String(req.body?.identifier || '').trim();
+    const password = String(req.body?.password || '');
+    if (!rawId || !password) {
+      return res.status(400).json({ error: 'Employee Code / Work Email ID and Password are required.' });
+    }
+
+    const val = rawId.toLowerCase();
+    const seeded = PORTAL_ACCOUNTS.find(
+      (a) =>
+        a.id.toLowerCase() === val ||
+        a.email.toLowerCase() === val ||
+        a.aliases.includes(val)
+    );
+
+    if (seeded) {
+      if (password !== PORTAL_PASSWORDS[seeded.role]) {
+        return res.status(401).json({ error: 'Invalid password for this account.' });
+      }
+      const token = Buffer.from(`${seeded.id}:${seeded.role}:${Date.now()}`).toString('base64');
+      return res.status(200).json({
+        ok: true,
+        token,
+        role: seeded.role,
+        id: seeded.id,
+        name: seeded.name,
+        email: seeded.email,
+        isTeamLeader: seeded.role === 'team-leader',
+      });
+    }
+
+    // Fallback to PocketBase approved applications by email or internId
+    const pb = await getPb();
+    const matches = await pb.collection('applications').getFullList({
+      filter: pb.filter('(email = {:v} || internId = {:v}) && status = "approved"', { v: rawId }),
+    });
+    const appRecord = matches[0];
+    if (!appRecord) {
+      return res.status(401).json({ error: 'Invalid Employee Code / Work Email ID, or account not approved.' });
+    }
+
+    const role = appRecord.isSuperAdmin
+      ? 'super-admin'
+      : appRecord.isTeamLeader
+      ? 'team-leader'
+      : 'employee';
+    const expectedPassword = appRecord.password || PORTAL_PASSWORDS[role];
+    if (password !== expectedPassword) {
+      return res.status(401).json({ error: 'Invalid password.' });
+    }
+
+    const token = Buffer.from(`${appRecord.internId}:${role}:${Date.now()}`).toString('base64');
+    return res.status(200).json({
+      ok: true,
+      token,
+      role,
+      id: appRecord.internId,
+      name: appRecord.name,
+      email: appRecord.email,
+      isTeamLeader: !!appRecord.isTeamLeader,
+    });
+  } catch (error) {
+    console.error('Portal login error:', error);
+    return res.status(500).json({ error: 'Server error during login.' });
+  }
+});
+
 // Admin login — simple shared password gate
 app.post('/api/admin/login', (req, res) => {
   const { password } = req.body;

@@ -1,506 +1,643 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import { API } from './config';
-import { useToast, apiError } from './Toast';
+import { useToast } from './Toast';
 import { isBlank } from './validation';
-import NotFound from './NotFound';
+import PortalLayout from './components/PortalLayout';
+import FutureWorkPanel from './components/FutureWorkPanel';
+import { usePortalStore, clearPortalSession, getSessionUser } from './data/portalStore';
+
+const TL_FUTURE = [
+  {
+    id: 'tl-f1',
+    title: 'Sprint Velocity & Burndown Analytics',
+    description: 'Visualize team story points, task cycle time, and deadline predictability per sprint.',
+    status: 'Beta Preview',
+    quarter: 'Q3 2026',
+    icon: 'speed',
+  },
+  {
+    id: 'tl-f2',
+    title: 'GitHub PR & Commit Webhook Sync',
+    description: 'Automatically link pull requests to member submissions and update task status on merge.',
+    status: 'Planned',
+    quarter: 'Q3 2026',
+    icon: 'code',
+  },
+  {
+    id: 'tl-f3',
+    title: 'Automated Peer Code Review Pairing',
+    description: 'Rotate peer reviewers across team members based on module expertise and workload.',
+    status: 'In Design',
+    quarter: 'Q4 2026',
+    icon: 'hub',
+  },
+  {
+    id: 'tl-f4',
+    title: 'Skill Matrix & 1-on-1 Mentorship Notes',
+    description: 'Track member skill progression and structured weekly feedback sessions.',
+    status: 'Planned',
+    quarter: 'Q4 2026',
+    icon: 'psychology',
+  },
+];
+
+const NEW_MEET_URL = 'https://meet.google.com/new';
 
 const TeamLeaderDashboard = () => {
   const navigate = useNavigate();
   const toast = useToast();
-  const internId = localStorage.getItem('internId');
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [notFound, setNotFound] = useState(false);
-  const [tab, setTab] = useState('Dashboard');
-  const [menuOpen, setMenuOpen] = useState(false);
+  const { store, updateStore, addAuditLog, syncFromBackend } = usePortalStore();
+  const session = getSessionUser();
+  const tlId = localStorage.getItem('internId') || session.userId || 'EMP-2026-0003';
+  const authed =
+    session.role === 'team-leader' ||
+    localStorage.getItem('isTeamLeader') === 'true' ||
+    session.role === 'super-admin';
 
-  const [assignForm, setAssignForm] = useState({ internId: '', title: '', description: '', project: '', dueDate: '' });
-  const [assignErrors, setAssignErrors] = useState({});
-
-  // Meeting form: scope 'team' invites everyone, 'members' a chosen subset.
-  const [meetForm, setMeetForm] = useState({ title: '', scope: 'team', teamId: '', memberIds: [], scheduledAt: '', link: '', notes: '' });
-  const [meetErrors, setMeetErrors] = useState({});
-
-  const load = async (background = false) => {
-    try {
-      const res = await axios.get(`${API}/api/team-leader/${internId}/dashboard`);
-      setData(res.data);
-    } catch (err) {
-      if (background) return;
-      if (err.response?.status === 404) {
-        // No longer a team leader (demoted / removed) — fall back to login.
-        setNotFound(true);
-        localStorage.removeItem('internId');
-        localStorage.removeItem('internName');
-        localStorage.removeItem('isTeamLeader');
-      } else {
-        setError('Could not load your dashboard.');
-        toast.error(apiError(err, 'Could not load your dashboard.'));
-      }
-    }
-    setLoading(false);
-  };
+  const [tab, setTab] = useState('Teams');
+  const [search, setSearch] = useState('');
+  const [taskForm, setTaskForm] = useState({
+    internId: '',
+    projectId: '',
+    title: '',
+    description: '',
+    priority: 'Medium',
+    dueDate: '',
+  });
+  const [meetForm, setMeetForm] = useState({
+    title: '',
+    roleTarget: 'All Team',
+    requirementTag: 'Sprint Planning',
+    memberIds: [],
+    scheduledAt: '',
+    link: '',
+    notes: '',
+  });
+  const [reviewNotes, setReviewNotes] = useState({});
 
   useEffect(() => {
-    if (!internId) {
-      navigate('/login');
-      return;
-    }
-    load();
-    const id = setInterval(() => load(true), 10000);
-    return () => clearInterval(id);
-  }, []);
+    if (authed) syncFromBackend();
+  }, [authed, syncFromBackend]);
 
-  const assignTask = async (e) => {
-    e.preventDefault();
-    const errs = {};
-    if (isBlank(assignForm.internId)) errs.internId = 'Choose a member to assign.';
-    if (isBlank(assignForm.title)) errs.title = 'Task title is required.';
-    setAssignErrors(errs);
-    if (Object.keys(errs).length) { toast.error('Please fix the highlighted fields.'); return; }
-    try {
-      await axios.post(`${API}/api/tasks`, { ...assignForm, assignedBy: internId });
-      setAssignForm({ internId: '', title: '', description: '', project: '', dueDate: '' });
-      setAssignErrors({});
-      toast.success('Task assigned.');
-      load();
-    } catch (err) {
-      toast.error(apiError(err, 'Could not assign task.'));
-    }
-  };
+  if (!authed) return <Navigate to="/login" replace />;
 
-  const setViceLeader = async (teamId, viceLeaderId) => {
-    try {
-      await axios.patch(`${API}/api/teams/${teamId}`, { viceLeaderId });
-      toast.success('Vice Team Leader updated.');
-      load();
-    } catch (err) {
-      toast.error(apiError(err, 'Could not update vice leader.'));
-    }
-  };
+  const { applications, teams, projects, tasks, submissions, meetings, attendance, notifications } = store;
+  const approvedStaff = applications.filter((a) => a.status === 'approved' && a.internId);
+  const staffMap = new Map(approvedStaff.map((s) => [s.internId, s]));
+  const leaderProfile = staffMap.get(tlId) || { name: session.name || 'Team Leader', internId: tlId, role: 'Team Leader' };
 
-  const scheduleMeeting = async (e) => {
-    e.preventDefault();
-    const errs = {};
-    if (isBlank(meetForm.title)) errs.title = 'Meeting title is required.';
-    if (meetForm.scope === 'team' && isBlank(meetForm.teamId)) errs.teamId = 'Choose a team.';
-    if (meetForm.scope === 'members' && meetForm.memberIds.length === 0) errs.memberIds = 'Select at least one member.';
-    if (isBlank(meetForm.scheduledAt)) errs.scheduledAt = 'Pick a date & time.';
-    else {
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-      if (new Date(meetForm.scheduledAt) < startOfToday) errs.scheduledAt = 'Pick today or a later day.';
-    }
-    setMeetErrors(errs);
-    if (Object.keys(errs).length) { toast.error('Please fix the highlighted fields.'); return; }
-    try {
-      await axios.post(`${API}/api/meetings`, {
-        title: meetForm.title,
-        scope: meetForm.scope,
-        teamId: meetForm.scope === 'team' ? meetForm.teamId : undefined,
-        memberIds: meetForm.scope === 'members' ? meetForm.memberIds : undefined,
-        scheduledAt: meetForm.scheduledAt,
-        link: meetForm.link,
-        notes: meetForm.notes,
-        createdBy: internId,
-      });
-      setMeetForm({ title: '', scope: 'team', teamId: '', memberIds: [], scheduledAt: '', link: '', notes: '' });
-      setMeetErrors({});
-      toast.success('Meeting scheduled — invites emailed.');
-      load();
-    } catch (err) {
-      toast.error(apiError(err, 'Could not schedule meeting.'));
-    }
-  };
+  const ledTeams = teams.filter((t) => t.leaderId === tlId);
+  const activeTeams = ledTeams.length > 0 ? ledTeams : teams.slice(0, 1);
+  const memberIds = Array.from(new Set(activeTeams.flatMap((t) => t.members)));
+  const teamMembers = memberIds.map((id) => staffMap.get(id)).filter(Boolean);
+
+  const teamProjects = projects.filter((p) => activeTeams.some((t) => t._id === p.teamId) || !p.teamId);
+  const teamTasks = tasks.filter((t) => memberIds.includes(t.internId) || t.assignedBy === tlId);
+  const teamSubmissions = submissions.filter((s) => memberIds.includes(s.internId));
+  const pendingSubs = teamSubmissions.filter((s) => s.status === 'pending');
+
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const isOverdue = (d) => d && new Date(d) < now;
+  const upcomingDeadlines = teamTasks
+    .filter((t) => t.status !== 'done' && t.dueDate)
+    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate));
+
+  const q = search.trim().toLowerCase();
+  const matches = (...fields) => !q || fields.some((f) => String(f || '').toLowerCase().includes(q));
 
   const logout = () => {
-    localStorage.removeItem('internId');
-    localStorage.removeItem('internName');
-    localStorage.removeItem('isTeamLeader');
+    clearPortalSession();
     navigate('/login');
   };
 
-  if (notFound) {
-    return (
-      <NotFound
-        title="Team leader access ended"
-        message="You're no longer registered as a team leader — your role may have changed. Please sign in again."
-        actionLabel="Back to login"
-        actionTo="/login"
-      />
-    );
-  }
-  if (loading) return <div className="loading">Loading your dashboard…</div>;
-  if (error) return <div className="loading">{error}</div>;
-  if (!data) return null;
-
-  const { leader, ledTeams = [], members = [], leaderProjects = [], memberTasks = [], meetings = [], stats = {} } = data;
-
-  const toggleMeetMember = (id) => {
-    setMeetForm((f) => ({
-      ...f,
-      memberIds: f.memberIds.includes(id) ? f.memberIds.filter((m) => m !== id) : [...f.memberIds, id],
+  const setViceLeader = (teamId, viceLeaderId) => {
+    updateStore((prev) => ({
+      ...prev,
+      teams: prev.teams.map((t) => (t._id === teamId ? { ...t, viceLeaderId } : t)),
     }));
+    toast.success('Vice Team Leader updated.');
+  };
+
+  const assignTask = async (e) => {
+    e.preventDefault();
+    if (isBlank(taskForm.internId) || isBlank(taskForm.title)) {
+      toast.error('Choose a team member and enter a task title.');
+      return;
+    }
+    const newTask = {
+      _id: `task-${Date.now()}`,
+      ...taskForm,
+      assignedBy: tlId,
+      status: 'todo',
+    };
+    try {
+      await axios.post(`${API}/api/tasks`, newTask, { timeout: 2500 });
+    } catch {
+      // Offline mode uses local store
+    }
+    updateStore((prev) => ({ ...prev, tasks: [newTask, ...prev.tasks] }));
+    const member = staffMap.get(taskForm.internId);
+    addAuditLog({
+      actor: leaderProfile.name,
+      role: 'team-leader',
+      module: 'Project Assignment',
+      action: `Assigned task “${taskForm.title}”`,
+      target: member ? member.name : taskForm.internId,
+    });
+    setTaskForm({ internId: '', projectId: '', title: '', description: '', priority: 'Medium', dueDate: '' });
+    toast.success('Task & project assignment created.');
+  };
+
+  const scheduleRoleMeeting = (e) => {
+    e.preventDefault();
+    if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
+      toast.error('Meeting title and date/time are required.');
+      return;
+    }
+    const targetedMembers =
+      meetForm.memberIds.length > 0
+        ? teamMembers.filter((m) => meetForm.memberIds.includes(m.internId))
+        : meetForm.roleTarget === 'All Team'
+        ? teamMembers
+        : teamMembers.filter((m) => m.role === meetForm.roleTarget);
+
+    const newMeet = {
+      _id: `meet-${Date.now()}`,
+      title: meetForm.title,
+      type: 'Role Sync',
+      roleTarget: meetForm.roleTarget,
+      requirementTag: meetForm.requirementTag,
+      scope: 'team',
+      teamId: activeTeams[0]?._id || '',
+      attendeeName: `${meetForm.roleTarget} (${meetForm.requirementTag})`,
+      attendees: targetedMembers.map((m) => ({ internId: m.internId, name: m.name, email: m.email })),
+      scheduledAt: meetForm.scheduledAt,
+      link: meetForm.link,
+      notes: meetForm.notes,
+      status: 'scheduled',
+      createdBy: tlId,
+    };
+    updateStore((prev) => ({ ...prev, meetings: [newMeet, ...prev.meetings] }));
+    addAuditLog({
+      actor: leaderProfile.name,
+      role: 'team-leader',
+      module: 'Role Meetings',
+      action: `Scheduled ${meetForm.requirementTag} meeting for ${meetForm.roleTarget}`,
+      target: `${targetedMembers.length} members`,
+    });
+    setMeetForm({
+      title: '',
+      roleTarget: 'All Team',
+      requirementTag: 'Sprint Planning',
+      memberIds: [],
+      scheduledAt: '',
+      link: '',
+      notes: '',
+    });
+    toast.success(`Meeting scheduled for ${targetedMembers.length} matching team member(s).`);
+  };
+
+  const reviewSubmission = (sub, nextStatus) => {
+    const feedback = reviewNotes[sub._id] ?? sub.feedback ?? '';
+    updateStore((prev) => ({
+      ...prev,
+      submissions: prev.submissions.map((s) =>
+        s._id === sub._id ? { ...s, status: nextStatus, feedback } : s
+      ),
+      tasks:
+        nextStatus === 'approved' && sub.taskId
+          ? prev.tasks.map((t) => (t._id === sub.taskId ? { ...t, status: 'done' } : t))
+          : prev.tasks,
+    }));
+    addAuditLog({
+      actor: leaderProfile.name,
+      role: 'team-leader',
+      module: 'Submissions',
+      action: `${nextStatus === 'approved' ? 'Approved' : 'Requested changes on'} “${sub.title}”`,
+      target: sub.internName,
+    });
+    toast.success(nextStatus === 'approved' ? 'Submission approved & linked task marked Done.' : 'Changes requested from member.');
   };
 
   const TABS = [
-    { key: 'Dashboard', icon: 'dashboard', sub: 'Your team at a glance — members, projects and workload.' },
-    { key: 'Projects', icon: 'folder_open', sub: 'Projects assigned to you to deliver with your team.' },
-    { key: 'Tasks', icon: 'assignment', sub: 'Assign project work to members by their role.' },
-    { key: 'Meetings', icon: 'event', sub: 'Schedule meetings with your whole team or specific members.' },
-    { key: 'Members', icon: 'groups', sub: 'Your team members and their roles.' },
-  ];
-  const active = TABS.find((t) => t.key === tab) || TABS[0];
-
-  const now = new Date();
-  const isOverdue = (d) => d && new Date(d) < now;
-
-  const statCards = [
-    { label: 'Total members', value: stats.totalMembers || 0, icon: 'groups' },
-    { label: 'Projects', value: stats.totalProjects || 0, icon: 'folder_open' },
-    { label: 'Tasks assigned', value: stats.totalMemberTasks || 0, icon: 'assignment' },
-    { label: 'Pending', value: stats.pendingMemberTasks || 0, icon: 'schedule' },
-    { label: 'Completed', value: stats.completedMemberTasks || 0, icon: 'task_alt' },
+    { key: 'Teams', icon: 'groups', sub: 'Team members, Vice Team Leader assignment, and today’s attendance.' },
+    { key: 'Meetings', icon: 'event', sub: 'Schedule meetings targeted by member role and project requirements.' },
+    { key: 'Tasks', icon: 'assignment', sub: 'Project assignment, task delegation, and deadline monitoring.' },
+    { key: 'Submissions', icon: 'task_alt', badge: pendingSubs.length, sub: 'Review deliverable submissions from your team members.' },
+    { key: 'Future Work', icon: 'rocket_launch', sub: 'Upcoming Team Leader productivity & review tools.' },
   ];
 
-  // Quick lookup: member name/role by intern ID, for labelling tasks.
-  const memberById = {};
-  members.forEach((m) => { memberById[m.internId] = m; });
+  const stats = [
+    { label: 'Team Members', value: teamMembers.length, icon: 'groups', onClick: () => setTab('Teams') },
+    { label: 'Assigned Projects', value: teamProjects.length, icon: 'folder_open', onClick: () => setTab('Tasks') },
+    { label: 'Pending Submissions', value: pendingSubs.length, icon: 'pending_actions', onClick: () => setTab('Submissions') },
+    { label: 'Open Deadlines', value: upcomingDeadlines.length, icon: 'schedule', onClick: () => setTab('Tasks') },
+    { label: 'Present Today', value: attendance.filter((a) => a.date === today && memberIds.includes(a.internId)).length, icon: 'how_to_reg' },
+  ];
 
-  const upcomingMeetings = meetings.filter((m) => m.status !== 'completed');
+  const uniqueRoles = Array.from(new Set(teamMembers.map((m) => m.role).filter(Boolean)));
 
-  const dashboardPanel = (
-    <>
-      <section className="panel">
-        <h3>Your teams</h3>
-        {ledTeams.length === 0 && <p className="muted">You don't lead any team yet. An admin can assign you one.</p>}
-        <div className="card-list">
-          {ledTeams.map((tm) => (
-            <div className="mini-card column" key={tm._id}>
-              <strong>{tm.name}</strong>
-              {tm.description && <p className="muted small">{tm.description}</p>}
-              <div className="team-leader-row" style={{ marginTop: '0.25rem', marginBottom: '0.5rem', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                <span className="material-symbols-outlined" style={{ fontSize: '1rem', color: '#666' }}>stars</span>
-                <span className="muted small">Vice Leader:</span>
-                <select value={tm.viceLeaderId || ''} onChange={(e) => setViceLeader(tm._id, e.target.value)} style={{ padding: '0.1rem', fontSize: '0.8rem' }}>
-                  <option value="">Unassigned</option>
-                  {(tm.memberDetails || []).filter(m => m.internId !== leader.internId).map((i) => <option key={i.internId} value={i.internId}>{i.name}</option>)}
-                </select>
+  return (
+    <PortalLayout
+      role="team-leader"
+      roleLabel="Team Leader"
+      roleIcon="military_tech"
+      tabs={TABS}
+      activeTab={tab}
+      onSelectTab={setTab}
+      onLogout={logout}
+      userName={leaderProfile.name}
+      userId={leaderProfile.internId}
+      badgeText={`Team Leader · ${leaderProfile.internId}`}
+      notifications={notifications}
+      onMarkAllRead={() =>
+        updateStore((prev) => ({
+          ...prev,
+          notifications: prev.notifications.map((n) => ({ ...n, unread: false })),
+        }))
+      }
+      searchQuery={search}
+      onSearchChange={setSearch}
+      stats={stats}
+    >
+      {tab === 'Teams' && (
+        <div className="two-col-equal">
+          <section className="panel">
+            <h3>My Team &amp; Vice Leader</h3>
+            {activeTeams.map((tm) => (
+              <div className="team-block" key={tm._id}>
+                <div className="mini-card-head">
+                  <strong>{tm.name}</strong>
+                  <span className="member-chip">{tm.members.length} members</span>
+                </div>
+                <p className="muted small" style={{ marginTop: 4 }}>{tm.description}</p>
+                <div className="team-leader-row" style={{ marginTop: 10 }}>
+                  <span className="material-symbols-outlined">star</span>
+                  <span className="small" style={{ fontWeight: 700 }}>Vice Leader:</span>
+                  <select
+                    value={tm.viceLeaderId || ''}
+                    onChange={(e) => setViceLeader(tm._id, e.target.value)}
+                  >
+                    <option value="">None assigned</option>
+                    {tm.members
+                      .filter((id) => id !== tlId)
+                      .map((id) => {
+                        const m = staffMap.get(id);
+                        return <option key={id} value={id}>{m ? m.name : id}</option>;
+                      })}
+                  </select>
+                </div>
               </div>
-              <div className="member-chips">
-                {(tm.memberDetails || []).filter((m) => m.internId !== leader.internId).map((m) => {
-                  const isVice = m.internId === tm.viceLeaderId;
-                  let cls = 'member-chip';
-                  if (isVice) cls += ' is-vice-leader';
-                  return (
-                    <span className={cls} key={m.internId}>
-                      {m.name}{m.role ? ` · ${m.role}` : ''}
-                      {isVice ? ' ⭐' : ''}
-                    </span>
-                  );
-                })}
-                {(tm.memberDetails || []).filter((m) => m.internId !== leader.internId).length === 0 &&
-                  <span className="muted small">No members yet.</span>}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="panel">
-        <h3>Upcoming meetings</h3>
-        {upcomingMeetings.length === 0 && <p className="muted">No meetings scheduled.</p>}
-        <div className="card-list">
-          {upcomingMeetings.slice(0, 5).map((m) => (
-            <div className="mini-card" key={m._id}>
-              <div>
-                <strong>{m.title}</strong>
-                <div className="muted small">{new Date(m.scheduledAt).toLocaleString()}</div>
-              </div>
-              {m.link && (
-                <a className="btn-mini meet-btn" href={m.link} target="_blank" rel="noreferrer">
-                  <span className="material-symbols-outlined">videocam</span>Join
-                </a>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
-  );
-
-  const projectsPanel = (
-    <section className="panel">
-      <h3>My projects ({leaderProjects.length})</h3>
-      {leaderProjects.length === 0 && <p className="muted">No projects assigned to you yet. An admin can assign projects you'll deliver with your team.</p>}
-      <div className="card-list">
-        {leaderProjects.map((p) => (
-          <div className="mini-card column" key={p._id}>
-            <div className="mini-card-head">
-              <strong>{p.name}</strong>
-              <span className="status-pill" style={{ background: '#2f6fb5' }}>{p.status}</span>
-            </div>
-            {p.description && <p className="muted small">{p.description}</p>}
-            <div className="progress-bar"><span style={{ width: `${p.progress}%` }} /></div>
-            <div className="muted small">
-              {p.progress}% · {p.doneTasks}/{p.totalTasks} tasks
-              {p.deadline ? ` · due ${new Date(p.deadline).toLocaleDateString()}` : ''}
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-
-  const newTasks = memberTasks.filter((t) => t.status === 'todo');
-  const ongoing = memberTasks.filter((t) => t.status === 'in-progress');
-  const done = memberTasks.filter((t) => t.status === 'done');
-
-  const tasksPanel = (
-    <>
-      <section className="panel">
-        <form className="assign-form" onSubmit={assignTask} noValidate>
-          <h4>Assign a task to a member</h4>
-          <select className={assignErrors.internId ? 'input-error' : ''} value={assignForm.internId}
-            onChange={(e) => setAssignForm({ ...assignForm, internId: e.target.value })}>
-            <option value="">Assign to member…</option>
-            {members.map((m) => (
-              <option key={m.internId} value={m.internId}>{m.name}{m.role ? ` (${m.role})` : ''}</option>
             ))}
-          </select>
-          {assignErrors.internId && <span className="field-error">{assignErrors.internId}</span>}
-          <input className={assignErrors.title ? 'input-error' : ''} placeholder="Task title" value={assignForm.title}
-            onChange={(e) => setAssignForm({ ...assignForm, title: e.target.value })} />
-          {assignErrors.title && <span className="field-error">{assignErrors.title}</span>}
-          <textarea placeholder="Description" value={assignForm.description}
-            onChange={(e) => setAssignForm({ ...assignForm, description: e.target.value })} />
-          <select value={assignForm.project} onChange={(e) => setAssignForm({ ...assignForm, project: e.target.value })}>
-            <option value="">Project…</option>
-            {leaderProjects.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
-          </select>
-          <label className="field-label">Due date</label>
-          <input type="date" value={assignForm.dueDate}
-            onChange={(e) => setAssignForm({ ...assignForm, dueDate: e.target.value })} />
-          <button type="submit" disabled={members.length === 0}>
-            {members.length === 0 ? 'Add members to your team first' : 'Assign task'}
-          </button>
-        </form>
-      </section>
 
-      <section className="panel">
-        <h3>Member tasks</h3>
-        <div className="task-board">
-          {[
-            { key: 'todo', label: 'New', list: newTasks },
-            { key: 'in-progress', label: 'Ongoing', list: ongoing },
-            { key: 'done', label: 'Completed', list: done },
-          ].map((col) => (
-            <div className="task-col" key={col.key}>
-              <h4>{col.label} ({col.list.length})</h4>
-              {col.list.length === 0 && <p className="muted small">—</p>}
-              {col.list.map((t) => {
-                const who = memberById[t.internId];
+            <h4 style={{ marginTop: 16 }}>Assigned Projects</h4>
+            <div className="card-list">
+              {teamProjects.map((p) => {
+                const pTasks = teamTasks.filter((t) => t.projectId === p._id);
+                const done = pTasks.filter((t) => t.status === 'done').length;
+                const pct = pTasks.length ? Math.round((done / pTasks.length) * 100) : 0;
                 return (
-                  <div className="task-item" key={t._id}>
-                    <strong>{t.title}</strong>
-                    {t.description && <p className="muted small">{t.description}</p>}
-                    <div className="muted small">
-                      {who ? who.name : t.internId}{who?.role ? ` · ${who.role}` : ''}
-                      {t.project?.name ? ` · ${t.project.name}` : ''}
-                      {t.dueDate ? ` · ${isOverdue(t.dueDate) && t.status !== 'done' ? 'overdue ' : 'due '}${new Date(t.dueDate).toLocaleDateString()}` : ''}
+                  <div className="mini-card column" key={p._id}>
+                    <div className="mini-card-head">
+                      <strong>{p.name}</strong>
+                      <span className="muted small">{pct}%</span>
                     </div>
+                    <div className="muted small">{p.requirements}</div>
+                    <div className="progress-bar"><span style={{ width: `${pct}%` }} /></div>
                   </div>
                 );
               })}
             </div>
-          ))}
+          </section>
+
+          <section className="panel">
+            <h3>Team Members ({teamMembers.length})</h3>
+            <div className="card-list">
+              {teamMembers
+                .filter((m) => matches(m.name, m.role, m.internId))
+                .map((m) => {
+                  const mTasks = teamTasks.filter((t) => t.internId === m.internId);
+                  const mDone = mTasks.filter((t) => t.status === 'done').length;
+                  const attToday = attendance.find((a) => a.internId === m.internId && a.date === today);
+                  return (
+                    <div className="mini-card column" key={m.internId}>
+                      <div className="mini-card-head">
+                        <div>
+                          <strong>{m.name}</strong>
+                          <div className="muted small">{m.role} · {m.internId}</div>
+                        </div>
+                        <span
+                          className="status-pill"
+                          style={{ background: attToday ? '#2f9e5b' : '#b5852f' }}
+                        >
+                          {attToday ? `${attToday.mode} (${attToday.clockIn})` : 'Not Clocked In'}
+                        </span>
+                      </div>
+                      <div className="muted small" style={{ marginTop: 6 }}>
+                        Tasks completed: {mDone}/{mTasks.length}
+                        {attToday?.standup ? ` · Standup: ${attToday.standup}` : ''}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
         </div>
-      </section>
-    </>
-  );
+      )}
 
-  const meetingsPanel = (
-    <>
-      <section className="panel">
-        <form className="assign-form" onSubmit={scheduleMeeting} noValidate>
-          <h4>Schedule a meeting</h4>
-          <input className={meetErrors.title ? 'input-error' : ''} placeholder="Meeting title" value={meetForm.title}
-            onChange={(e) => setMeetForm({ ...meetForm, title: e.target.value })} />
-          {meetErrors.title && <span className="field-error">{meetErrors.title}</span>}
+      {tab === 'Meetings' && (
+        <div className="two-col">
+          <section className="panel">
+            <h3>Schedule Role &amp; Requirement Meeting</h3>
+            <p className="muted small" style={{ marginBottom: 12 }}>
+              Target a specific role and requirement type — matching members are invited automatically.
+            </p>
+            <form onSubmit={scheduleRoleMeeting}>
+              <input
+                placeholder="Meeting title *"
+                value={meetForm.title}
+                onChange={(e) => setMeetForm({ ...meetForm, title: e.target.value })}
+                required
+              />
+              <div className="form-row">
+                <div className="form-field">
+                  <label>Target Role</label>
+                  <select
+                    value={meetForm.roleTarget}
+                    onChange={(e) => setMeetForm({ ...meetForm, roleTarget: e.target.value })}
+                  >
+                    <option value="All Team">All Team Roles</option>
+                    {uniqueRoles.map((r) => <option key={r} value={r}>{r}</option>)}
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Requirement Category</label>
+                  <select
+                    value={meetForm.requirementTag}
+                    onChange={(e) => setMeetForm({ ...meetForm, requirementTag: e.target.value })}
+                  >
+                    <option value="Sprint Planning">Sprint Planning</option>
+                    <option value="Code Review">Code Review</option>
+                    <option value="Architecture Sync">Architecture Sync</option>
+                    <option value="UI/UX Critique">UI/UX Critique</option>
+                    <option value="Blocker Resolution">Blocker Resolution</option>
+                  </select>
+                </div>
+              </div>
 
-          <label className="field-label">Who is this meeting with?</label>
-          <select value={meetForm.scope}
-            onChange={(e) => setMeetForm({ ...meetForm, scope: e.target.value, memberIds: [] })}>
-            <option value="team">My entire team</option>
-            <option value="members">Specific members</option>
-          </select>
+              <div className="form-field">
+                <label>Optional Member Override (leave empty to auto-invite by role)</label>
+                <div className="checkbox-list" style={{ maxHeight: 140 }}>
+                  {teamMembers.map((m) => (
+                    <label className="checkbox-row" key={m.internId}>
+                      <input
+                        type="checkbox"
+                        checked={meetForm.memberIds.includes(m.internId)}
+                        onChange={() =>
+                          setMeetForm((prev) => ({
+                            ...prev,
+                            memberIds: prev.memberIds.includes(m.internId)
+                              ? prev.memberIds.filter((x) => x !== m.internId)
+                              : [...prev.memberIds, m.internId],
+                          }))
+                        }
+                      />
+                      <span>{m.name} <span className="muted small">· {m.role}</span></span>
+                    </label>
+                  ))}
+                </div>
+              </div>
 
-          {meetForm.scope === 'team' && (
-            <>
-              <select className={meetErrors.teamId ? 'input-error' : ''} value={meetForm.teamId}
-                onChange={(e) => setMeetForm({ ...meetForm, teamId: e.target.value })}>
-                <option value="">Choose a team…</option>
-                {ledTeams.map((tm) => <option key={tm._id} value={tm._id}>{tm.name}</option>)}
-              </select>
-              {meetErrors.teamId && <span className="field-error">{meetErrors.teamId}</span>}
-            </>
-          )}
+              <input
+                type="datetime-local"
+                value={meetForm.scheduledAt}
+                onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })}
+                required
+              />
+              <div className="meet-row">
+                <input
+                  placeholder="Google Meet link"
+                  value={meetForm.link}
+                  onChange={(e) => setMeetForm({ ...meetForm, link: e.target.value })}
+                />
+                <a className="btn-mini meet-btn" href={NEW_MEET_URL} target="_blank" rel="noreferrer">New Meet</a>
+              </div>
+              <textarea
+                placeholder="Agenda & requirement notes..."
+                value={meetForm.notes}
+                onChange={(e) => setMeetForm({ ...meetForm, notes: e.target.value })}
+              />
+              <button type="submit">
+                <span className="material-symbols-outlined">event</span>
+                Schedule Role Meeting
+              </button>
+            </form>
+          </section>
 
-          {meetForm.scope === 'members' && (
-            <>
-              <span className="field-hint">
-                Select members ({meetForm.memberIds.length} selected)
-              </span>
-              <div className="checkbox-list">
-                {members.length === 0 && <span className="muted small">No members in your team yet.</span>}
-                {members.map((m) => (
-                  <label key={m.internId} className="checkbox-row">
-                    <input type="checkbox" checked={meetForm.memberIds.includes(m.internId)}
-                      onChange={() => toggleMeetMember(m.internId)} />
-                    <span>{m.name} <span className="muted small">· {m.role || '—'}</span></span>
-                  </label>
+          <section className="panel">
+            <h3>Scheduled Team &amp; Role Meetings</h3>
+            <div className="card-list">
+              {meetings
+                .filter((m) => matches(m.title, m.roleTarget, m.requirementTag))
+                .map((m) => (
+                  <div className="mini-card column" key={m._id}>
+                    <div className="mini-card-head">
+                      <strong>{m.title}</strong>
+                      <span className="leader-badge">{m.requirementTag || m.type || 'Sync'}</span>
+                    </div>
+                    <div className="muted small">
+                      Role: {m.roleTarget || 'All'} · {new Date(m.scheduledAt).toLocaleString()}
+                    </div>
+                    {m.notes && <p className="muted small" style={{ marginTop: 6 }}>{m.notes}</p>}
+                    {m.attendees?.length > 0 && (
+                      <div className="member-chips" style={{ marginTop: 6 }}>
+                        {m.attendees.map((a) => (
+                          <span className="member-chip" key={a.internId || a.name}>{a.name}</span>
+                        ))}
+                      </div>
+                    )}
+                    {m.link && (
+                      <div className="meeting-actions">
+                        <a className="btn-mini meet-btn" href={m.link} target="_blank" rel="noreferrer">
+                          <span className="material-symbols-outlined">videocam</span>Join Meet
+                        </a>
+                      </div>
+                    )}
+                  </div>
                 ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'Tasks' && (
+        <div className="two-col">
+          <section className="panel">
+            <h3>Project Assignment &amp; Delegation</h3>
+            <form onSubmit={assignTask}>
+              <select
+                value={taskForm.internId}
+                onChange={(e) => setTaskForm({ ...taskForm, internId: e.target.value })}
+                required
+              >
+                <option value="">Assign to team member *</option>
+                {teamMembers.map((m) => (
+                  <option key={m.internId} value={m.internId}>{m.name} ({m.role})</option>
+                ))}
+              </select>
+              <select
+                value={taskForm.projectId}
+                onChange={(e) => setTaskForm({ ...taskForm, projectId: e.target.value })}
+              >
+                <option value="">Link to project</option>
+                {teamProjects.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+              </select>
+              <input
+                placeholder="Task / Deliverable Title *"
+                value={taskForm.title}
+                onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })}
+                required
+              />
+              <textarea
+                placeholder="Requirements & acceptance criteria..."
+                value={taskForm.description}
+                onChange={(e) => setTaskForm({ ...taskForm, description: e.target.value })}
+              />
+              <div className="form-row">
+                <div className="form-field">
+                  <label>Priority</label>
+                  <select value={taskForm.priority} onChange={(e) => setTaskForm({ ...taskForm, priority: e.target.value })}>
+                    <option value="High">High</option>
+                    <option value="Medium">Medium</option>
+                    <option value="Low">Low</option>
+                  </select>
+                </div>
+                <div className="form-field">
+                  <label>Deadline</label>
+                  <input type="date" value={taskForm.dueDate} onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })} />
+                </div>
               </div>
-              {meetErrors.memberIds && <span className="field-error">{meetErrors.memberIds}</span>}
-            </>
+              <button type="submit">
+                <span className="material-symbols-outlined">assignment_add</span>
+                Assign Project Task
+              </button>
+            </form>
+          </section>
+
+          <section className="panel">
+            <h3>Team Tasks &amp; Deadlines ({teamTasks.length})</h3>
+            <div className="card-list">
+              {teamTasks
+                .filter((t) => matches(t.title, t.description))
+                .map((t) => {
+                  const assignee = staffMap.get(t.internId);
+                  const proj = projects.find((p) => p._id === t.projectId);
+                  const overdue = t.status !== 'done' && isOverdue(t.dueDate);
+                  return (
+                    <div className={`mini-card column ${overdue ? 'overdue' : ''}`} key={t._id}>
+                      <div className="mini-card-head">
+                        <strong>{t.title}</strong>
+                        <span
+                          className="status-pill"
+                          style={{
+                            background: t.status === 'done' ? '#2f9e5b' : overdue ? '#b53b2f' : '#2f6fb5',
+                          }}
+                        >
+                          {overdue ? 'Overdue' : t.status}
+                        </span>
+                      </div>
+                      <div className="muted small">
+                        Assignee: <strong>{assignee ? assignee.name : t.internId}</strong>
+                        {proj ? ` · ${proj.name}` : ''}
+                        {t.priority ? ` · ${t.priority} Priority` : ''}
+                      </div>
+                      {t.dueDate && (
+                        <div className="due-tag" style={{ marginTop: 4 }}>
+                          Deadline: {new Date(t.dueDate).toLocaleDateString()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'Submissions' && (
+        <section className="panel">
+          <h3>Member Deliverable Submissions ({teamSubmissions.length})</h3>
+          {teamSubmissions.length === 0 ? (
+            <p className="muted">No submissions from your team yet.</p>
+          ) : (
+            <div className="card-list">
+              {teamSubmissions
+                .filter((s) => matches(s.title, s.internName, s.notes))
+                .map((sub) => {
+                  const proj = projects.find((p) => p._id === sub.projectId);
+                  return (
+                    <div className="mini-card column" key={sub._id}>
+                      <div className="mini-card-head">
+                        <div>
+                          <strong>{sub.title}</strong>
+                          <div className="muted small">
+                            Submitted by <strong>{sub.internName}</strong>
+                            {proj ? ` · ${proj.name}` : ''} · {new Date(sub.submittedAt).toLocaleString()}
+                          </div>
+                        </div>
+                        <span
+                          className="status-pill"
+                          style={{
+                            background:
+                              sub.status === 'approved'
+                                ? '#2f9e5b'
+                                : sub.status === 'changes-requested'
+                                ? '#b53b2f'
+                                : '#b5852f',
+                          }}
+                        >
+                          {sub.status}
+                        </span>
+                      </div>
+                      <p className="muted small" style={{ marginTop: 6 }}>{sub.notes}</p>
+                      {sub.link && (
+                        <div style={{ marginTop: 6 }}>
+                          <a href={sub.link} target="_blank" rel="noreferrer" className="btn-mini">
+                            <span className="material-symbols-outlined">open_in_new</span>
+                            Inspect Deliverable Link
+                          </a>
+                        </div>
+                      )}
+
+                      <div className="form-row" style={{ marginTop: 10, alignItems: 'center' }}>
+                        <input
+                          placeholder="Review feedback for employee..."
+                          value={reviewNotes[sub._id] ?? sub.feedback ?? ''}
+                          onChange={(e) => setReviewNotes((prev) => ({ ...prev, [sub._id]: e.target.value }))}
+                          style={{ marginBottom: 0 }}
+                        />
+                        <div className="row-actions">
+                          <button type="button" className="btn-mini approve" onClick={() => reviewSubmission(sub, 'approved')}>
+                            <span className="material-symbols-outlined">check</span>Approve
+                          </button>
+                          <button type="button" className="btn-mini danger" onClick={() => reviewSubmission(sub, 'changes-requested')}>
+                            Request Changes
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
           )}
+        </section>
+      )}
 
-          <label className="field-label">Date &amp; time</label>
-          <input className={meetErrors.scheduledAt ? 'input-error' : ''} type="datetime-local" value={meetForm.scheduledAt}
-            onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} />
-          {meetErrors.scheduledAt && <span className="field-error">{meetErrors.scheduledAt}</span>}
-          <input placeholder="Google Meet / video link (optional)" value={meetForm.link}
-            onChange={(e) => setMeetForm({ ...meetForm, link: e.target.value })} />
-          <textarea placeholder="Notes (optional)" value={meetForm.notes}
-            onChange={(e) => setMeetForm({ ...meetForm, notes: e.target.value })} />
-          <button type="submit">Schedule meeting</button>
-        </form>
-      </section>
-
-      <section className="panel">
-        <h3>Upcoming meetings</h3>
-        {upcomingMeetings.length === 0 && <p className="muted">No meetings scheduled.</p>}
-        <div className="card-list">
-          {upcomingMeetings.map((m) => (
-            <div className="mini-card column" key={m._id}>
-              <strong>{m.title}</strong>
-              <div className="muted small">{new Date(m.scheduledAt).toLocaleString()}</div>
-              <div className="member-chips">
-                {(m.attendees || []).length > 0
-                  ? m.attendees.map((a) => <span className="member-chip" key={a.internId || a.email}>{a.name}</span>)
-                  : (m.attendeeName ? <span className="member-chip">{m.attendeeName}</span> : null)}
-              </div>
-              {m.link && (
-                <div className="meeting-actions">
-                  <a className="btn-mini meet-btn" href={m.link} target="_blank" rel="noreferrer">
-                    <span className="material-symbols-outlined">videocam</span>Join Meet
-                  </a>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      </section>
-    </>
-  );
-
-  const membersPanel = (
-    <section className="panel">
-      <h3>Team members ({members.length})</h3>
-      {members.length === 0 && <p className="muted">No members yet. An admin can add members to the team you lead.</p>}
-      <div className="card-list">
-        {members.map((m) => {
-          const theirTasks = memberTasks.filter((t) => t.internId === m.internId);
-          const theirDone = theirTasks.filter((t) => t.status === 'done').length;
-          return (
-            <div className="mini-card column" key={m.internId}>
-              <div className="mini-card-head">
-                <strong>{m.name}</strong>
-                <span className="status-pill" style={{ background: '#7b2fb5' }}>{m.role || 'Member'}</span>
-              </div>
-              <div className="muted small">{m.internId}{m.email ? ` · ${m.email}` : ''}</div>
-              <div className="muted small">{theirDone}/{theirTasks.length} tasks done</div>
-            </div>
-          );
-        })}
-      </div>
-    </section>
-  );
-
-  return (
-    <div className="admin-shell">
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
-        <div className="sidebar-brand">
-          <div className="brand-lockup">
-            <span className="brand-mark">GS</span>
-            <div className="brand-text">
-              <span className="brand-name">Genius Softtech</span>
-              <span className="brand-sub">Team Leader Portal</span>
-            </div>
-          </div>
-          <button className="hamburger" onClick={() => setMenuOpen(!menuOpen)}>
-            <span className="material-symbols-outlined">{menuOpen ? 'close' : 'menu'}</span>
-          </button>
-        </div>
-
-        <nav className="side-nav">
-          <span className="side-nav-label">Menu</span>
-          {TABS.map((t) => (
-            <button
-              key={t.key}
-              className={tab === t.key ? 'side-link active' : 'side-link'}
-              onClick={() => { setTab(t.key); setMenuOpen(false); }}
-            >
-              <span className="material-symbols-outlined">{t.icon}</span>
-              <span>{t.key}</span>
-            </button>
-          ))}
-        </nav>
-
-        <button className="side-logout" onClick={logout}>
-          <span className="material-symbols-outlined">logout</span>
-          <span>Log out</span>
-        </button>
-      </aside>
-
-      <main className="admin-main">
-        <header className="topbar">
-          <div>
-            <h1>{tab === 'Dashboard' ? `Hi, ${leader.name.split(' ')[0]} 👋` : active.key}</h1>
-            <p className="muted">{active.sub}</p>
-          </div>
-          <div className="topbar-meta">
-            <span className="material-symbols-outlined">military_tech</span>
-            Team Leader · {leader.internId}
-          </div>
-        </header>
-
-        {tab === 'Dashboard' && (
-          <div className="stat-row">
-            {statCards.map((s) => (
-              <div className="stat-card" key={s.label}>
-                <span className="stat-icon material-symbols-outlined">{s.icon}</span>
-                <div>
-                  <div className="stat-value">{s.value}</div>
-                  <div className="stat-label">{s.label}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="tab-content">
-          {tab === 'Dashboard' && dashboardPanel}
-          {tab === 'Projects' && projectsPanel}
-          {tab === 'Tasks' && tasksPanel}
-          {tab === 'Meetings' && meetingsPanel}
-          {tab === 'Members' && membersPanel}
-        </div>
-      </main>
-    </div>
+      {tab === 'Future Work' && <FutureWorkPanel roleName="Team Leader" items={TL_FUTURE} />}
+    </PortalLayout>
   );
 };
 
