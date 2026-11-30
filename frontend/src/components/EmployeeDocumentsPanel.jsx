@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import DocumentTemplate, { docSlotKey, formatLongDate } from './DocumentTemplate';
+import DocumentTemplate, { docSlotKey, formatLongDate, printSinglePagePdf } from './DocumentTemplate';
 
 export function getEmployeeIssuedDocs(documents, employeeId, employeeEmail) {
   const emailLower = String(employeeEmail || '').trim().toLowerCase();
@@ -115,7 +115,7 @@ const EmployeeDocumentsPanel = ({ documents, employeeId, employeeEmail, employee
               </div>
             </div>
             <div className="modal-footer">
-              <button type="button" className="btn-mini" onClick={() => window.print()}>
+              <button type="button" className="btn-mini" onClick={() => printSinglePagePdf('.pdf-preview-stage .pdf-sheet')}>
                 <span className="material-symbols-outlined">picture_as_pdf</span>
                 Print / Save PDF
               </button>

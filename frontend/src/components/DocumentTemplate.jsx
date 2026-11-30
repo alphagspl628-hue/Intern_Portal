@@ -66,6 +66,108 @@ export function groupDocumentsByEmployee(approvedStaff, documents) {
   return rows;
 }
 
+/**
+ * Isolates and prints the document sheet on exactly 1 single A4 page
+ * without background dashboard DOM, avoiding unwanted duplicate pages.
+ */
+export function printSinglePagePdf(elementOrSelector) {
+  let target = null;
+  if (typeof elementOrSelector === 'string') {
+    target = document.querySelector(elementOrSelector);
+  } else if (elementOrSelector && elementOrSelector.nodeType === 1) {
+    target = elementOrSelector;
+  }
+  if (!target) {
+    target = document.querySelector('.pdf-sheet');
+  }
+
+  if (!target) {
+    window.print();
+    return;
+  }
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute(
+    'style',
+    'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden;opacity:0;'
+  );
+  document.body.appendChild(iframe);
+
+  const iframeDoc = iframe.contentWindow.document;
+  const styleTags = Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+    .map((el) => el.outerHTML)
+    .join('\n');
+
+  iframeDoc.open();
+  iframeDoc.write(`<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Document</title>
+  ${styleTags}
+  <style>
+    @page {
+      size: A4 portrait;
+      margin: 0;
+    }
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+    html, body {
+      margin: 0 !important;
+      padding: 0 !important;
+      background: #ffffff !important;
+      width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      overflow: hidden !important;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .pdf-sheet {
+      width: 210mm !important;
+      max-width: 210mm !important;
+      height: 297mm !important;
+      max-height: 297mm !important;
+      min-height: 297mm !important;
+      box-sizing: border-box !important;
+      margin: 0 !important;
+      padding: 12mm 18mm 14mm !important;
+      border: none !important;
+      box-shadow: none !important;
+      background: #ffffff !important;
+      overflow: hidden !important;
+      page-break-before: avoid !important;
+      page-break-after: avoid !important;
+      page-break-inside: avoid !important;
+      break-before: avoid !important;
+      break-after: avoid !important;
+      break-inside: avoid !important;
+    }
+  </style>
+</head>
+<body>
+  ${target.outerHTML}
+</body>
+</html>`);
+  iframeDoc.close();
+
+  iframe.contentWindow.focus();
+  setTimeout(() => {
+    try {
+      iframe.contentWindow.print();
+    } catch {
+      window.print();
+    } finally {
+      setTimeout(() => {
+        if (iframe.parentNode) {
+          iframe.parentNode.removeChild(iframe);
+        }
+      }, 1500);
+    }
+  }, 250);
+}
+
 const DocumentTemplate = ({ doc }) => {
   if (!doc) return null;
 

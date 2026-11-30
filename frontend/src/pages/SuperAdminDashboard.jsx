@@ -10,6 +10,7 @@ import { sendPortalNotification } from '../utils/portalMail';
 import DocumentTemplate, {
   groupDocumentsByEmployee,
   upsertDocument,
+  printSinglePagePdf,
 } from '../components/DocumentTemplate';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 import { getNextEmployeeId } from '../utils/employeeId';
@@ -1776,7 +1777,7 @@ const SuperAdminDashboard = () => {
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button type="button" className="btn-mini" onClick={() => window.print()}>
+                  <button type="button" className="btn-mini" onClick={() => printSinglePagePdf('.pdf-preview-stage .pdf-sheet')}>
                     <span className="material-symbols-outlined">picture_as_pdf</span>Print / Save PDF
                   </button>
                   <button type="button" className="btn-mini approve" onClick={() => setPreviewDoc(null)}>Close</button>
