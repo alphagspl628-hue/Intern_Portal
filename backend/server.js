@@ -1,4 +1,6 @@
 require('dotenv').config();
+const dns = require('dns');
+dns.setDefaultResultOrder('ipv4first');
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -38,17 +40,26 @@ async function deliverEmail(options) {
 
   let smtpError = '';
   if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-    // Render containers do not have outbound IPv6 routing (causes ENETUNREACH on
-    // smtp.gmail.com). Force IPv4 (`family: 4`) and try port 587 STARTTLS, then 465 SSL.
+    // Render containers lack outbound IPv6 routing, so resolve an explicit IPv4
+    // address for smtp.gmail.com and preserve SNI via tls.servername.
+    let smtpHost = 'smtp.gmail.com';
+    try {
+      const v4 = await dns.promises.resolve4('smtp.gmail.com');
+      if (v4 && v4.length > 0) smtpHost = v4[0];
+    } catch {
+      // Fall back to hostname with ipv4first default order
+    }
     const smtpConfigs = [
-      { host: 'smtp.gmail.com', port: 587, secure: false },
-      { host: 'smtp.gmail.com', port: 465, secure: true },
+      { port: 587, secure: false },
+      { port: 465, secure: true },
     ];
     for (const cfg of smtpConfigs) {
       try {
         const transporter = nodemailer.createTransport({
-          ...cfg,
-          family: 4,
+          host: smtpHost,
+          port: cfg.port,
+          secure: cfg.secure,
+          tls: { servername: 'smtp.gmail.com' },
           auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
           connectionTimeout: 7000,
           greetingTimeout: 7000,
