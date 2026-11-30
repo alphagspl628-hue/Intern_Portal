@@ -5,7 +5,7 @@ import { API } from '../config';
 import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
-import FutureWorkPanel from '../components/FutureWorkPanel';
+import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
 const STATUS_COLORS = {
@@ -15,41 +15,6 @@ const STATUS_COLORS = {
   approved: '#2f9e5b',
   rejected: '#b53b2f',
 };
-
-const HR_FUTURE = [
-  {
-    id: 'hr-f1',
-    title: 'AI Resume Parsing & Role Fit Score',
-    description: 'Auto-extract skills, projects, and compute role match percentages for incoming PDF resumes.',
-    status: 'Beta Preview',
-    quarter: 'Q3 2026',
-    icon: 'auto_awesome',
-  },
-  {
-    id: 'hr-f2',
-    title: 'Candidate Self-Booking Interview Slots',
-    description: 'Let shortlisted applicants pick open HR & technical slots synchronized with Google Calendar.',
-    status: 'Planned',
-    quarter: 'Q3 2026',
-    icon: 'calendar_month',
-  },
-  {
-    id: 'hr-f3',
-    title: 'Automated Background Verification (BGV)',
-    description: 'Track university NOC, Aadhaar/ID verification, and compliance checks before Day 1.',
-    status: 'In Design',
-    quarter: 'Q4 2026',
-    icon: 'verified_user',
-  },
-  {
-    id: 'hr-f4',
-    title: 'Weekly Pulse Surveys & eNPS',
-    description: 'Measure employee morale, mentor satisfaction, and workload balance automatically.',
-    status: 'Planned',
-    quarter: 'Q4 2026',
-    icon: 'sentiment_satisfied',
-  },
-];
 
 const MAIL_TEMPLATES = [
   {
@@ -265,10 +230,10 @@ const HRDashboard = () => {
   const TABS = [
     { key: 'Teams', icon: 'groups', sub: 'Total teams, leadership coverage, and daily attendance pulse.' },
     { key: 'Applicants', icon: 'person_search', badge: applications.filter((a) => a.hrApproval !== 'approved' && a.status !== 'rejected').length, sub: 'Screen candidates and submit Stage-1 HR verification for Dual Approval.' },
+    { key: 'Employees & Access', icon: 'person_add', sub: 'Add joining employees, assign working roles, and send login credentials.' },
     { key: 'Meetings', icon: 'event', sub: 'Schedule candidate interviews and HR check-ins.' },
     { key: 'Progress', icon: 'monitoring', sub: 'Organization-wide work progress, task completion, and leave requests.' },
     { key: 'Mail', icon: 'mail', sub: 'Gmail Integration for interview invites, onboarding, and candidate outreach.' },
-    { key: 'Future Work', icon: 'rocket_launch', sub: 'Upcoming HR automation and recruitment intelligence modules.' },
   ];
 
   const stats = [
@@ -770,7 +735,16 @@ const HRDashboard = () => {
         </div>
       )}
 
-      {tab === 'Future Work' && <FutureWorkPanel roleName="HR" items={HR_FUTURE} />}
+      {tab === 'Employees & Access' && (
+        <EmployeeAccessPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          actorName={session.name || 'Neha Kapoor'}
+          actorRole="hr"
+          searchQuery={search}
+        />
+      )}
     </PortalLayout>
   );
 };

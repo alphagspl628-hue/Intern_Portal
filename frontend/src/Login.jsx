@@ -116,11 +116,16 @@ const Login = () => {
     );
 
     if (staffMatch) {
+      const assignedRole =
+        staffMatch.portalRole ||
+        (staffMatch.isSuperAdmin ? 'super-admin' : staffMatch.isTeamLeader ? 'team-leader' : 'employee');
       return {
-        role: staffMatch.isSuperAdmin ? 'super-admin' : staffMatch.isTeamLeader ? 'team-leader' : 'employee',
+        role: assignedRole,
         name: staffMatch.name,
         email: staffMatch.email,
         id: staffMatch.internId,
+        password: staffMatch.password || '',
+        fromLocalStore: true,
       };
     }
 
@@ -129,6 +134,8 @@ const Login = () => {
       name: val.includes('@') ? val.split('@')[0] : 'GSPL Employee',
       email: val.includes('@') ? val : `${val}@gspl.in`,
       id: val.includes('@') ? 'EMP-2026-0004' : rawId.trim().toUpperCase(),
+      password: '',
+      fromLocalStore: false,
     };
   };
 
@@ -145,9 +152,23 @@ const Login = () => {
     setError('');
 
     const trimmedId = identifier.trim();
+    const localAccount = resolvePortalAccount(trimmedId);
 
     try {
-      // 1. Try unified backend portal login endpoint first
+      // If this user was created/updated in the local portal store with a custom password or role,
+      // verify against their assigned credentials first so newly onboarded employees can log in immediately.
+      if (localAccount.fromLocalStore && localAccount.password) {
+        if (password !== localAccount.password) {
+          throw new Error('Invalid password for this account.');
+        }
+        persistSession(localAccount.role, localAccount);
+        toast.success(`Welcome, ${localAccount.name}.`);
+        navigate(ROLE_ROUTES[localAccount.role] || '/employee');
+        setLoading(false);
+        return;
+      }
+
+      // 1. Try unified backend portal login endpoint
       try {
         const portalRes = await axios.post(
           `${API}/api/portal/login`,
@@ -167,26 +188,28 @@ const Login = () => {
           return;
         }
       } catch (portalErr) {
-        // Only fall back when the server is unreachable or doesn't expose /api/portal/login yet.
-        if (portalErr.response && portalErr.response.status !== 404) {
+        // Fall back to local store when backend doesn't have the record or PocketBase isn't configured.
+        const st = portalErr.response?.status;
+        if (portalErr.response && st !== 404 && !(localAccount.fromLocalStore && st === 500)) {
           throw portalErr;
         }
       }
 
       // 2. Fallback to legacy backend endpoints + local role credential verification
-      const account = resolvePortalAccount(trimmedId);
+      const account = localAccount;
+      const expectedPassword = account.password || ROLE_PASSWORDS[account.role];
 
       if (account.role === 'super-admin') {
         try {
           await axios.post(`${API}/api/admin/login`, { password }, { timeout: 3000 });
         } catch (err) {
-          if (err.response) throw err;
-          if (password !== ROLE_PASSWORDS['super-admin']) {
+          if (err.response && !account.fromLocalStore) throw err;
+          if (password !== expectedPassword) {
             throw new Error('Invalid Super Admin password.');
           }
         }
       } else if (account.role === 'hr' || account.role === 'it') {
-        if (password !== ROLE_PASSWORDS[account.role]) {
+        if (password !== expectedPassword) {
           throw new Error(`Invalid ${account.role.toUpperCase()} password.`);
         }
       } else if (account.role === 'team-leader' || account.role === 'employee') {
@@ -202,11 +225,11 @@ const Login = () => {
             account.role = res.data.isTeamLeader ? 'team-leader' : 'employee';
           }
         } catch (err) {
-          if (err.response && err.response.status !== 404 && err.response.status !== 401) {
+          if (err.response && err.response.status !== 404 && err.response.status !== 401 && err.response.status !== 500) {
             throw err;
           }
         }
-        if (password !== ROLE_PASSWORDS[account.role]) {
+        if (password !== expectedPassword) {
           throw new Error(
             account.role === 'team-leader'
               ? 'Invalid Team Leader password.'

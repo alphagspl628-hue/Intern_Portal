@@ -5,43 +5,8 @@ import { API } from '../config';
 import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
-import FutureWorkPanel from '../components/FutureWorkPanel';
+import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from '../components/EmployeeDocumentsPanel';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
-
-const EMP_FUTURE = [
-  {
-    id: 'emp-f1',
-    title: 'Learning & Certification Tracks',
-    description: 'Guided engineering & product tracks with verifiable micro-credentials.',
-    status: 'Beta Preview',
-    quarter: 'Q3 2026',
-    icon: 'school',
-  },
-  {
-    id: 'emp-f2',
-    title: 'AI Daily Standup Summarizer',
-    description: 'Draft daily standups automatically from your completed tasks and PR submissions.',
-    status: 'Planned',
-    quarter: 'Q3 2026',
-    icon: 'auto_awesome',
-  },
-  {
-    id: 'emp-f3',
-    title: 'Peer Kudos & Recognition Badges',
-    description: 'Send appreciation badges to teammates and display earned milestones on your profile.',
-    status: 'In Design',
-    quarter: 'Q4 2026',
-    icon: 'workspace_premium',
-  },
-  {
-    id: 'emp-f4',
-    title: 'Expense & Travel Reimbursements',
-    description: 'Submit receipts and track HR/Finance reimbursement approvals directly in-portal.',
-    status: 'Planned',
-    quarter: 'Q4 2026',
-    icon: 'receipt_long',
-  },
-];
 
 const EmployeeDashboard = () => {
   const navigate = useNavigate();
@@ -72,7 +37,7 @@ const EmployeeDashboard = () => {
 
   if (!authed) return <Navigate to="/login" replace />;
 
-  const { applications, teams, projects, tasks, submissions, meetings, attendance, leaveRequests, notifications } = store;
+  const { applications, teams, projects, tasks, submissions, meetings, attendance, leaveRequests, documents, notifications } = store;
   const approvedStaff = applications.filter((a) => a.status === 'approved' && a.internId);
   const staffMap = new Map(approvedStaff.map((s) => [s.internId, s]));
   const me = staffMap.get(empId) || {
@@ -93,6 +58,7 @@ const EmployeeDashboard = () => {
   const mySubmissions = submissions.filter((s) => s.internId === empId);
   const myAttendance = attendance.filter((a) => a.internId === empId);
   const myLeaves = leaveRequests.filter((l) => l.internId === empId);
+  const myIssuedDocs = getEmployeeIssuedDocs(documents, empId, me.email);
 
   const today = new Date().toISOString().slice(0, 10);
   const todayAtt = myAttendance.find((a) => a.date === today);
@@ -127,7 +93,7 @@ const EmployeeDashboard = () => {
   const clockIn = () => {
     const timeStr = new Date().toTimeString().slice(0, 5);
     if (todayAtt) {
-      toast.info('Already clocked in today.');
+      toast.info('Attendance is already marked for today.');
       return;
     }
     const rec = {
@@ -147,11 +113,11 @@ const EmployeeDashboard = () => {
       actor: me.name,
       role: 'employee',
       module: 'Attendance',
-      action: `Clocked in (${attMode}) at ${timeStr}`,
+      action: `Marked Present (${attMode}) at ${timeStr}`,
       target: today,
     });
     setStandup('');
-    toast.success(`Clocked in at ${timeStr} (${attMode}).`);
+    toast.success(`Marked Present at ${timeStr} (${attMode}).`);
   };
 
   const clockOut = () => {
@@ -170,10 +136,10 @@ const EmployeeDashboard = () => {
       actor: me.name,
       role: 'employee',
       module: 'Attendance',
-      action: `Clocked out at ${timeStr} (${hours}h)`,
+      action: `Checked out at ${timeStr} (${hours}h)`,
       target: today,
     });
-    toast.success(`Clocked out at ${timeStr} (${hours} hrs logged).`);
+    toast.success(`Checked out at ${timeStr} (${hours} hrs logged).`);
   };
 
   const submitLeave = (e) => {
@@ -232,15 +198,15 @@ const EmployeeDashboard = () => {
     { key: 'Teams', icon: 'groups', sub: 'Your Team Leader, fellow teammates, and scheduled team meetings.' },
     { key: 'Tasks', icon: 'assignment', badge: deadlines.length, sub: 'Assigned projects, task board, and upcoming deadlines.' },
     { key: 'Submissions', icon: 'upload_file', sub: 'Submit work deliverables and track Team Leader review feedback.' },
-    { key: 'Attendance', icon: 'schedule', sub: 'Daily Clock-In/Out, work mode, attendance history, and leave requests.' },
-    { key: 'Future Work', icon: 'rocket_launch', sub: 'Upcoming employee learning & productivity tools.' },
+    { key: 'Attendance', icon: 'schedule', sub: 'Daily check-in/out, work mode, attendance history, and leave requests.' },
+    { key: 'Documents', icon: 'description', badge: myIssuedDocs.length, sub: 'View and download your official Offer Letter & Certificate of Appreciation.' },
   ];
 
   const stats = [
     { label: 'Assigned Projects', value: myProjects.length, icon: 'folder_open', onClick: () => setTab('Tasks') },
     { label: 'Open Deadlines', value: deadlines.length, icon: 'schedule', onClick: () => setTab('Tasks') },
     { label: 'Submissions', value: mySubmissions.length, icon: 'upload_file', onClick: () => setTab('Submissions') },
-    { label: 'Attendance Status', value: todayAtt ? (todayAtt.clockOut ? 'Done' : 'Clocked In') : 'Pending', icon: 'fingerprint', onClick: () => setTab('Attendance') },
+    { label: 'Attendance Status', value: todayAtt ? (todayAtt.clockOut ? 'Completed' : 'Present') : 'Not Marked', icon: 'fingerprint', onClick: () => setTab('Attendance') },
   ];
 
   return (
@@ -265,7 +231,7 @@ const EmployeeDashboard = () => {
       searchQuery={search}
       onSearchChange={setSearch}
       quickAction={{
-        label: todayAtt ? (todayAtt.clockOut ? 'Attendance Logged' : 'Clock Out') : 'Clock In Now',
+        label: todayAtt ? (todayAtt.clockOut ? 'Attendance Logged' : 'Check Out') : 'Mark Attendance',
         icon: 'fingerprint',
         onClick: () => {
           if (!todayAtt) clockIn();
@@ -520,86 +486,147 @@ const EmployeeDashboard = () => {
 
       {tab === 'Attendance' && (
         <div>
-          <div className="two-col" style={{ marginBottom: 20 }}>
-            <section className="panel" style={{ marginBottom: 0 }}>
-              <h3>Today’s Attendance ({today})</h3>
-              <div className="attendance-clock-card">
-                <div className="mini-card-head">
-                  <div>
-                    <strong>{todayAtt ? (todayAtt.clockOut ? 'Shift Completed' : 'Active Shift') : 'Not Clocked In'}</strong>
-                    <div className="muted small">
-                      {todayAtt
-                        ? `Clock In: ${todayAtt.clockIn}${todayAtt.clockOut ? ` · Clock Out: ${todayAtt.clockOut} (${todayAtt.hours}h)` : ''}`
-                        : 'Select work mode and clock in to start tracking.'}
+          <div className="attendance-grid" style={{ marginBottom: 20 }}>
+            <div className="attendance-side-stack">
+              <section className="panel" style={{ marginBottom: 0 }}>
+                <h3>Today’s Attendance ({today})</h3>
+                <div className="attendance-clock-card">
+                  <div className="mini-card-head">
+                    <div>
+                      <strong>
+                        {todayAtt
+                          ? todayAtt.clockOut
+                            ? 'Shift Completed'
+                            : 'Checked In · Present'
+                          : 'Attendance Pending'}
+                      </strong>
+                      <div className="muted small" style={{ marginTop: 2 }}>
+                        {todayAtt
+                          ? `Check-In: ${todayAtt.clockIn}${todayAtt.clockOut ? ` · Check-Out: ${todayAtt.clockOut} (${todayAtt.hours}h)` : ''}`
+                          : 'Choose your work mode and standup note to mark present.'}
+                      </div>
+                    </div>
+                    <span
+                      className="status-pill"
+                      style={{ background: todayAtt ? '#2f9e5b' : '#b5852f' }}
+                    >
+                      {todayAtt ? todayAtt.mode : 'Not Marked'}
+                    </span>
+                  </div>
+
+                  {!todayAtt && (
+                    <div className="attendance-form-stack">
+                      <div className="form-field">
+                        <label>Work Mode</label>
+                        <div className="work-mode-pills">
+                          {[
+                            { value: 'On-Site', label: 'On-Site', icon: 'apartment' },
+                            { value: 'Hybrid', label: 'Hybrid', icon: 'sync_alt' },
+                            { value: 'Remote', label: 'Remote', icon: 'home_work' },
+                          ].map((m) => (
+                            <button
+                              key={m.value}
+                              type="button"
+                              className={`work-mode-btn ${attMode === m.value ? 'active' : ''}`}
+                              onClick={() => setAttMode(m.value)}
+                            >
+                              <span className="material-symbols-outlined">{m.icon}</span>
+                              {m.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="form-field">
+                        <label htmlFor="att-standup">Today’s Standup Plan</label>
+                        <textarea
+                          id="att-standup"
+                          rows={2}
+                          placeholder="What are you working on today?"
+                          value={standup}
+                          onChange={(e) => setStandup(e.target.value)}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        className="btn-primary"
+                        style={{ width: '100%', justifyContent: 'center' }}
+                        onClick={clockIn}
+                      >
+                        <span className="material-symbols-outlined">how_to_reg</span>
+                        Mark Present (Check In)
+                      </button>
+                    </div>
+                  )}
+
+                  {todayAtt && !todayAtt.clockOut && (
+                    <button
+                      type="button"
+                      className="btn-primary"
+                      style={{ width: '100%', justifyContent: 'center' }}
+                      onClick={clockOut}
+                    >
+                      <span className="material-symbols-outlined">logout</span>
+                      Check Out &amp; Log Hours
+                    </button>
+                  )}
+                </div>
+              </section>
+
+              <section className="panel" style={{ marginBottom: 0 }}>
+                <h3>Request Leave / Regularization</h3>
+                <form className="attendance-form-stack" onSubmit={submitLeave}>
+                  <div className="form-row">
+                    <div className="form-field">
+                      <label htmlFor="leave-from">From Date <span className="req">*</span></label>
+                      <input
+                        id="leave-from"
+                        type="date"
+                        value={leaveForm.fromDate}
+                        onChange={(e) => setLeaveForm({ ...leaveForm, fromDate: e.target.value })}
+                        required
+                      />
+                    </div>
+                    <div className="form-field">
+                      <label htmlFor="leave-to">To Date</label>
+                      <input
+                        id="leave-to"
+                        type="date"
+                        value={leaveForm.toDate}
+                        onChange={(e) => setLeaveForm({ ...leaveForm, toDate: e.target.value })}
+                      />
                     </div>
                   </div>
-                  <span
-                    className="status-pill"
-                    style={{ background: todayAtt ? '#2f9e5b' : '#b5852f' }}
-                  >
-                    {todayAtt ? todayAtt.mode : 'Offline'}
-                  </span>
-                </div>
-
-                {!todayAtt && (
-                  <>
-                    <select value={attMode} onChange={(e) => setAttMode(e.target.value)} style={{ marginTop: 12 }}>
-                      <option value="On-Site">On-Site (GSPL Office)</option>
-                      <option value="Hybrid">Hybrid</option>
-                      <option value="Remote">Remote (WFH)</option>
+                  <div className="form-field">
+                    <label htmlFor="leave-type">Request Type</label>
+                    <select
+                      id="leave-type"
+                      value={leaveForm.type}
+                      onChange={(e) => setLeaveForm({ ...leaveForm, type: e.target.value })}
+                    >
+                      <option value="Casual Leave">Casual Leave</option>
+                      <option value="Sick Leave">Sick Leave</option>
+                      <option value="Academic Exam Leave">Academic Exam Leave</option>
+                      <option value="Attendance Regularization">Attendance Regularization</option>
                     </select>
-                    <input
-                      placeholder="Daily standup plan (what I'm working on today)..."
-                      value={standup}
-                      onChange={(e) => setStandup(e.target.value)}
+                  </div>
+                  <div className="form-field">
+                    <label htmlFor="leave-reason">Reason <span className="req">*</span></label>
+                    <textarea
+                      id="leave-reason"
+                      rows={3}
+                      placeholder="Briefly explain the leave or regularization reason..."
+                      value={leaveForm.reason}
+                      onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
+                      required
                     />
-                    <button type="button" className="btn-primary" style={{ width: '100%', justifyContent: 'center' }} onClick={clockIn}>
-                      <span className="material-symbols-outlined">login</span>
-                      Clock In Now
-                    </button>
-                  </>
-                )}
-
-                {todayAtt && !todayAtt.clockOut && (
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    style={{ width: '100%', justifyContent: 'center', marginTop: 12 }}
-                    onClick={clockOut}
-                  >
-                    <span className="material-symbols-outlined">logout</span>
-                    Clock Out &amp; Log Hours
+                  </div>
+                  <button type="submit">
+                    <span className="material-symbols-outlined">send</span>
+                    Submit Leave Request
                   </button>
-                )}
-              </div>
-
-              <h4 style={{ marginTop: 18 }}>Request Leave / Regularization</h4>
-              <form onSubmit={submitLeave}>
-                <div className="form-row">
-                  <div className="form-field">
-                    <label>From Date</label>
-                    <input type="date" value={leaveForm.fromDate} onChange={(e) => setLeaveForm({ ...leaveForm, fromDate: e.target.value })} required />
-                  </div>
-                  <div className="form-field">
-                    <label>To Date</label>
-                    <input type="date" value={leaveForm.toDate} onChange={(e) => setLeaveForm({ ...leaveForm, toDate: e.target.value })} />
-                  </div>
-                </div>
-                <select value={leaveForm.type} onChange={(e) => setLeaveForm({ ...leaveForm, type: e.target.value })}>
-                  <option value="Casual Leave">Casual Leave</option>
-                  <option value="Sick Leave">Sick Leave</option>
-                  <option value="Academic Exam Leave">Academic Exam Leave</option>
-                  <option value="Attendance Regularization">Attendance Regularization</option>
-                </select>
-                <textarea
-                  placeholder="Reason..."
-                  value={leaveForm.reason}
-                  onChange={(e) => setLeaveForm({ ...leaveForm, reason: e.target.value })}
-                  required
-                />
-                <button type="submit">Submit Leave Request</button>
-              </form>
-            </section>
+                </form>
+              </section>
+            </div>
 
             <section className="panel" style={{ marginBottom: 0 }}>
               <h3>Attendance History &amp; Leave Status</h3>
@@ -654,7 +681,14 @@ const EmployeeDashboard = () => {
         </div>
       )}
 
-      {tab === 'Future Work' && <FutureWorkPanel roleName="Employee" items={EMP_FUTURE} />}
+      {tab === 'Documents' && (
+        <EmployeeDocumentsPanel
+          documents={documents}
+          employeeId={empId}
+          employeeEmail={me.email}
+          employeeName={me.name}
+        />
+      )}
     </PortalLayout>
   );
 };

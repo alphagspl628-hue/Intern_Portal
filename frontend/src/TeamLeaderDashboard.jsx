@@ -5,43 +5,8 @@ import { API } from './config';
 import { useToast } from './Toast';
 import { isBlank } from './validation';
 import PortalLayout from './components/PortalLayout';
-import FutureWorkPanel from './components/FutureWorkPanel';
+import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from './components/EmployeeDocumentsPanel';
 import { usePortalStore, clearPortalSession, getSessionUser } from './data/portalStore';
-
-const TL_FUTURE = [
-  {
-    id: 'tl-f1',
-    title: 'Sprint Velocity & Burndown Analytics',
-    description: 'Visualize team story points, task cycle time, and deadline predictability per sprint.',
-    status: 'Beta Preview',
-    quarter: 'Q3 2026',
-    icon: 'speed',
-  },
-  {
-    id: 'tl-f2',
-    title: 'GitHub PR & Commit Webhook Sync',
-    description: 'Automatically link pull requests to member submissions and update task status on merge.',
-    status: 'Planned',
-    quarter: 'Q3 2026',
-    icon: 'code',
-  },
-  {
-    id: 'tl-f3',
-    title: 'Automated Peer Code Review Pairing',
-    description: 'Rotate peer reviewers across team members based on module expertise and workload.',
-    status: 'In Design',
-    quarter: 'Q4 2026',
-    icon: 'hub',
-  },
-  {
-    id: 'tl-f4',
-    title: 'Skill Matrix & 1-on-1 Mentorship Notes',
-    description: 'Track member skill progression and structured weekly feedback sessions.',
-    status: 'Planned',
-    quarter: 'Q4 2026',
-    icon: 'psychology',
-  },
-];
 
 const NEW_MEET_URL = 'https://meet.google.com/new';
 
@@ -83,10 +48,11 @@ const TeamLeaderDashboard = () => {
 
   if (!authed) return <Navigate to="/login" replace />;
 
-  const { applications, teams, projects, tasks, submissions, meetings, attendance, notifications } = store;
+  const { applications, teams, projects, tasks, submissions, meetings, attendance, documents, notifications } = store;
   const approvedStaff = applications.filter((a) => a.status === 'approved' && a.internId);
   const staffMap = new Map(approvedStaff.map((s) => [s.internId, s]));
-  const leaderProfile = staffMap.get(tlId) || { name: session.name || 'Team Leader', internId: tlId, role: 'Team Leader' };
+  const leaderProfile = staffMap.get(tlId) || { name: session.name || 'Team Leader', internId: tlId, role: 'Team Leader', email: session.email || '' };
+  const myIssuedDocs = getEmployeeIssuedDocs(documents, tlId, leaderProfile.email);
 
   const ledTeams = teams.filter((t) => t.leaderId === tlId);
   const activeTeams = ledTeams.length > 0 ? ledTeams : teams.slice(0, 1);
@@ -227,7 +193,7 @@ const TeamLeaderDashboard = () => {
     { key: 'Meetings', icon: 'event', sub: 'Schedule meetings targeted by member role and project requirements.' },
     { key: 'Tasks', icon: 'assignment', sub: 'Project assignment, task delegation, and deadline monitoring.' },
     { key: 'Submissions', icon: 'task_alt', badge: pendingSubs.length, sub: 'Review deliverable submissions from your team members.' },
-    { key: 'Future Work', icon: 'rocket_launch', sub: 'Upcoming Team Leader productivity & review tools.' },
+    { key: 'Documents', icon: 'description', badge: myIssuedDocs.length, sub: 'View and download your official Offer Letter & Certificate of Appreciation.' },
   ];
 
   const stats = [
@@ -636,7 +602,14 @@ const TeamLeaderDashboard = () => {
         </section>
       )}
 
-      {tab === 'Future Work' && <FutureWorkPanel roleName="Team Leader" items={TL_FUTURE} />}
+      {tab === 'Documents' && (
+        <EmployeeDocumentsPanel
+          documents={documents}
+          employeeId={tlId}
+          employeeEmail={leaderProfile.email}
+          employeeName={leaderProfile.name}
+        />
+      )}
     </PortalLayout>
   );
 };

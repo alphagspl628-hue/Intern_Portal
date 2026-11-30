@@ -17,7 +17,6 @@ An internal **Attendance, Workforce & Operations Portal** for **GSPL (Genius Sof
 - **Team Leaders:** Manage teams, assign Team Leaders & Vice Leaders, and promote/demote staff as Team Leaders or Super Admins.
 - **Meetings:** Schedule program and leadership syncs with Google Meet & Google Calendar links.
 - **Offer Letter:** Preview and co-sign offer letters prior to IT issuance.
-- **Future Stuff:** Roadmap preview & backlog proposal module.
 
 ### 3. HR Dashboard (`/hr`)
 - **Teams:** Directory of all teams, leaders, members, assigned projects, and live daily attendance counts.
@@ -25,27 +24,23 @@ An internal **Attendance, Workforce & Operations Portal** for **GSPL (Genius Sof
 - **Meetings:** Schedule and track candidate interviews.
 - **Progress:** Track employee task completion, attendance counts, approve/decline leave & regularization requests, and export CSV progress reports.
 - **Mail (Gmail Integration):** Connected Gmail workspace (`alphagspl628@gmail.com`) with templates, compose, inbox, and sent logs.
-- **Future Work:** Upcoming HR & recruitment automation modules.
 
 ### 4. Team Leader Dashboard (`/team-leader`)
 - **Teams:** View team roster, assign Vice Team Leader, and monitor live member attendance & standups.
 - **Meetings:** Schedule meetings targeted by **member role** and **requirement category** (`Sprint Planning`, `Code Review`, `Architecture Sync`, `UI/UX Critique`, `Blocker Resolution`).
 - **Tasks:** Assign projects/tasks with priority & deadlines and monitor overdue work.
 - **Submissions:** Review member deliverables and approve (auto-completes linked task) or request changes with feedback.
-- **Future Work:** Upcoming Team Leader productivity modules.
 
 ### 5. Employee Dashboard (`/employee`, `/intern`)
 - **Teams:** View Team Leader, Vice Leader, teammates, and upcoming team meetings.
 - **Tasks:** View assigned projects, interactive Kanban task board (`To Do` → `In Progress` → `Completed`), and upcoming/overdue deadlines.
 - **Submissions:** Submit deliverable links (GitHub PRs, Figma, docs) and view Team Leader review feedback.
 - **Attendance:** Daily Clock-In / Clock-Out with work mode (`On-Site`, `Hybrid`, `Remote`), daily standup notes, attendance history table, and leave/regularization requests.
-- **Future Work:** Upcoming employee learning & productivity modules.
 
 ### 6. IT Dashboard (`/it`)
 - **Offer Letter and Certificate:** Generate, preview/print, and issue Offer Letters and Completion Certificates with verification codes.
 - **Employee Onboarding:** Manage IT provisioning checklists (GSPL Email, Git Repo, VPN & Device, NDA, ID Card), **Termination & Offboarding** (access revocation), and **System Maintenance** (service health toggles & maintenance windows).
 - **Audit Logs:** Filterable security & operations audit trail with CSV export.
-- **Future Work:** Upcoming IT automation & MDM modules.
 
 ### Shared Shell Components
 - **Sidebar** (`frontend/src/components/Sidebar.jsx`) — Role navigation, notification counts, user card with employee code and role badge, and logout.
@@ -92,7 +87,7 @@ Intern_Portal-main/
 ├── frontend/
 │   ├── api/sendMail.js         # Vercel serverless mail proxy
 │   ├── src/
-│   │   ├── components/         # Navbar, Sidebar, Footer, PortalLayout, FutureWorkPanel
+│   │   ├── components/         # Navbar, Sidebar, Footer, PortalLayout
 │   │   ├── data/               # portalStore.js (shared state & localStorage sync)
 │   │   ├── pages/              # SuperAdminDashboard, HRDashboard, EmployeeDashboard, ITDashboard
 │   │   ├── App.jsx             # Portal routing

@@ -5,7 +5,11 @@ import { API } from '../config';
 import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
-import FutureWorkPanel from '../components/FutureWorkPanel';
+import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
+import DocumentTemplate, {
+  groupDocumentsByEmployee,
+  upsertDocument,
+} from '../components/DocumentTemplate';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
 const STATUS_COLORS = {
@@ -34,41 +38,6 @@ const gcalUrl = (m) => {
   if (m.attendeeEmail) params.set('add', m.attendeeEmail);
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 };
-
-const SUPER_ADMIN_FUTURE = [
-  {
-    id: 'sa-f1',
-    title: 'AI Attendance Anomaly Alerts',
-    description: 'Automatically flag irregular clock-in patterns, missing standups, and consecutive absences across all programs.',
-    status: 'Beta Preview',
-    quarter: 'Q3 2026',
-    icon: 'psychology',
-  },
-  {
-    id: 'sa-f2',
-    title: 'Automated Payroll & Stipend Export',
-    description: 'Generate verified monthly stipend payout sheets based on attendance hours and approved milestones.',
-    status: 'Planned',
-    quarter: 'Q3 2026',
-    icon: 'payments',
-  },
-  {
-    id: 'sa-f3',
-    title: 'Multi-Branch Program Federation',
-    description: 'Manage Pune, Bengaluru, and Remote cohorts with separate budgets and regional dual-approval chains.',
-    status: 'Planned',
-    quarter: 'Q4 2026',
-    icon: 'hub',
-  },
-  {
-    id: 'sa-f4',
-    title: 'Custom Approval Rule Builder',
-    description: 'Configure conditional approval paths by department, role seniority, or project budget.',
-    status: 'In Design',
-    quarter: 'Q4 2026',
-    icon: 'rule',
-  },
-];
 
 const SuperAdminDashboard = () => {
   const navigate = useNavigate();
@@ -118,8 +87,24 @@ const SuperAdminDashboard = () => {
     notes: '',
   });
 
-  // Offer letter preview modal
+  // Offer letter & certificate builder + preview modals
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [docModal, setDocModal] = useState(false);
+  const [docForm, setDocForm] = useState({
+    type: 'Offer Letter',
+    recipientId: '',
+    issueDate: new Date().toISOString().slice(0, 10),
+    internshipType: 'an unpaid internship',
+    duration: '6 months',
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: '2026-12-01',
+    workingHours: '10:00 AM - 6:00 PM',
+    location: 'On-site Thane West',
+    acceptByDate: new Date().toISOString().slice(0, 10),
+    durationPhrase: 'just two months',
+    workSummary: '',
+    stipend: 'Unpaid Internship',
+  });
   const [assignTeamChoice, setAssignTeamChoice] = useState({});
 
   useEffect(() => {
@@ -179,9 +164,17 @@ const SuperAdminDashboard = () => {
               recipientId: newId,
               recipientName: app.name,
               recipientEmail: app.email,
+              recipientPhone: app.phone || '',
               role: app.role,
-              stipend: '₹25,000 / month',
+              internshipType: 'an unpaid internship',
+              duration: '6 months',
+              stipend: 'Unpaid Internship',
+              issueDate: new Date().toISOString().slice(0, 10),
               startDate: new Date().toISOString().slice(0, 10),
+              endDate: '2026-12-01',
+              workingHours: '10:00 AM - 6:00 PM',
+              location: 'On-site Thane West',
+              acceptByDate: new Date().toISOString().slice(0, 10),
               verificationCode: `GSPL-OL-2026-${Math.floor(1000 + Math.random() * 9000)}`,
               status: 'Co-Signed (Ready for IT)',
               adminSigned: true,
@@ -450,6 +443,7 @@ const SuperAdminDashboard = () => {
   };
 
   const coSignDocument = (doc) => {
+    const nowIso = new Date().toISOString();
     updateStore((prev) => ({
       ...prev,
       documents: prev.documents.map((d) =>
@@ -457,20 +451,148 @@ const SuperAdminDashboard = () => {
           ? {
               ...d,
               adminSigned: true,
-              status: d.status === 'Issued' ? 'Issued' : 'Co-Signed (Ready for IT)',
+              status: 'Issued',
+              issuedAt: d.issuedAt || nowIso,
             }
           : d
       ),
+      notifications: [
+        {
+          _id: `notif-${Date.now()}`,
+          title: `${doc.type} assigned to ${doc.recipientName}`,
+          detail: `Your ${doc.type} (${doc.verificationCode}) is ready in your Documents tab.`,
+          time: 'Just now',
+          unread: true,
+          recipientId: doc.recipientId,
+        },
+        ...prev.notifications,
+      ],
     }));
     addAuditLog({
       actor: session.name || 'Super Admin',
       role: 'super-admin',
       module: 'Offer Letter',
-      action: `Co-signed ${doc.type} (${doc.verificationCode})`,
+      action: `Co-signed & sent ${doc.type} (${doc.verificationCode})`,
       target: doc.recipientName,
       severity: 'success',
     });
-    toast.success(`${doc.type} co-signed and cleared for IT issuance.`);
+    toast.success(`${doc.type} co-signed and sent to ${doc.recipientName}'s portal.`);
+  };
+
+  const buildEmployeeWorkSummary = (staff) => {
+    if (!staff) return '';
+    const empProjects = projects.filter((p) => {
+      const team = teams.find((t) => t._id === p.teamId);
+      return (team?.members || []).includes(staff.internId) || (p.assignedInterns || []).includes(staff.internId);
+    });
+    const doneTasks = tasks.filter((t) => t.internId === staff.internId && t.status === 'done');
+    const parts = [];
+    if (empProjects.length) parts.push(empProjects.map((p) => p.name).join(', '));
+    if (doneTasks.length) parts.push(`${doneTasks.length} completed task${doneTasks.length > 1 ? 's' : ''}`);
+    return parts.join(' · ');
+  };
+
+  const openDocModalFor = (staff, type = 'Offer Letter', existingDoc = null) => {
+    const targetStaff = staff || approvedStaff[0];
+    setDocForm({
+      type,
+      recipientId: targetStaff?.internId || '',
+      issueDate: existingDoc?.issueDate || new Date().toISOString().slice(0, 10),
+      internshipType: existingDoc?.internshipType || 'an unpaid internship',
+      duration: existingDoc?.duration || '6 months',
+      startDate: existingDoc?.startDate || new Date().toISOString().slice(0, 10),
+      endDate: existingDoc?.endDate || '2026-12-01',
+      workingHours: existingDoc?.workingHours || '10:00 AM - 6:00 PM',
+      location: existingDoc?.location || 'On-site Thane West',
+      acceptByDate: existingDoc?.acceptByDate || existingDoc?.startDate || new Date().toISOString().slice(0, 10),
+      durationPhrase: existingDoc?.durationPhrase || 'just two months',
+      workSummary: existingDoc?.workSummary || buildEmployeeWorkSummary(targetStaff),
+      stipend: existingDoc?.stipend || 'Unpaid Internship',
+    });
+    setDocModal(true);
+  };
+
+  const handleSelectDocRecipient = (internId) => {
+    const staff = staffById.get(internId);
+    setDocForm((prev) => ({
+      ...prev,
+      recipientId: internId,
+      workSummary: buildEmployeeWorkSummary(staff),
+    }));
+  };
+
+  const buildDraftDocument = () => {
+    const staff = staffById.get(docForm.recipientId);
+    if (!staff) return null;
+    const isCert = docForm.type === 'Certificate of Appreciation';
+    const prefix = isCert ? 'GSPL-CERT' : 'GSPL-OL';
+    const existing = documents.find(
+      (d) =>
+        d.recipientId === staff.internId &&
+        (isCert
+          ? d.type === 'Certificate' || d.type === 'Certificate of Appreciation'
+          : d.type === 'Offer Letter')
+    );
+    return {
+      _id: existing?._id || `doc-${Date.now()}`,
+      type: docForm.type,
+      recipientId: staff.internId,
+      recipientName: staff.name,
+      recipientEmail: staff.email,
+      recipientPhone: staff.phone || staff.internId,
+      role: staff.role,
+      issueDate: docForm.issueDate,
+      internshipType: docForm.internshipType,
+      duration: docForm.duration,
+      startDate: docForm.startDate,
+      endDate: docForm.endDate,
+      workingHours: docForm.workingHours,
+      location: docForm.location,
+      acceptByDate: docForm.acceptByDate,
+      durationPhrase: docForm.durationPhrase,
+      workSummary: docForm.workSummary,
+      stipend: isCert ? 'Certificate of Appreciation' : docForm.stipend,
+      verificationCode:
+        existing?.verificationCode || `${prefix}-2026-${Math.floor(1000 + Math.random() * 9000)}`,
+      status: 'Issued',
+      adminSigned: true,
+      issuedAt: new Date().toISOString(),
+    };
+  };
+
+  const createDocumentRecord = (e) => {
+    e.preventDefault();
+    const newDoc = buildDraftDocument();
+    if (!newDoc) {
+      toast.error('Please select an approved employee.');
+      return;
+    }
+    updateStore((prev) => ({
+      ...prev,
+      documents: upsertDocument(prev.documents, newDoc),
+      notifications: [
+        {
+          _id: `notif-${Date.now()}`,
+          title: `${newDoc.type} assigned to ${newDoc.recipientName}`,
+          detail: `Your ${newDoc.type} (${newDoc.verificationCode}) is now available in your Documents tab.`,
+          time: 'Just now',
+          unread: true,
+          recipientId: newDoc.recipientId,
+        },
+        ...prev.notifications,
+      ],
+    }));
+    addAuditLog({
+      actor: session.name || 'Super Admin',
+      role: 'super-admin',
+      module: 'Offer Letter',
+      action: `Assigned & signed ${newDoc.type} (${newDoc.verificationCode})`,
+      target: newDoc.recipientName,
+      severity: 'success',
+    });
+    setDocModal(false);
+    setPreviewDoc(newDoc);
+    toast.success(`${newDoc.type} assigned and delivered to ${newDoc.recipientName}.`);
   };
 
   const TABS = [
@@ -478,9 +600,9 @@ const SuperAdminDashboard = () => {
     { key: 'Application Approval', icon: 'verified', badge: pendingDual.length, sub: 'Stage-2 Final Approval after HR verification (Dual Approval).' },
     { key: 'Projects', icon: 'folder_open', sub: 'Create new project requirements and track program delivery.' },
     { key: 'Team Leaders', icon: 'groups', sub: 'Manage Team Leaders, Vice Leaders, and their assigned members.' },
+    { key: 'Employees & Access', icon: 'person_add', sub: 'Onboard joining employees, assign working roles, and send login credentials.' },
     { key: 'Meetings', icon: 'event', sub: 'Schedule all-programs, leadership, and review meetings.' },
     { key: 'Offer Letter', icon: 'description', sub: 'Co-sign offer letters and monitor IT document issuance.' },
-    { key: 'Future Stuff', icon: 'rocket_launch', sub: 'Upcoming executive governance & automation modules.' },
   ];
 
   const stats = [
@@ -1149,100 +1271,331 @@ const SuperAdminDashboard = () => {
 
       {tab === 'Offer Letter' && (
         <section className="panel">
-          <h3>Offer Letter Sign-Off &amp; Issuance Tracking</h3>
-          <p className="muted small" style={{ marginBottom: 14 }}>
-            Super Admin co-signs Offer Letters generated for dual-approved candidates before IT final issuance.
-          </p>
+          <div className="panel-head">
+            <div>
+              <h3>Offer Letters &amp; Certificates of Appreciation</h3>
+              <p className="muted small" style={{ marginTop: 4 }}>
+                One row per employee with dedicated Offer Letter &amp; Appreciation Certificate PDF slots.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => openDocModalFor(approvedStaff[0], 'Offer Letter')}
+            >
+              <span className="material-symbols-outlined">note_add</span>
+              Create Filled PDF
+            </button>
+          </div>
           <div className="table-container">
             <table className="applications-table">
               <thead>
                 <tr>
-                  <th>Document</th>
-                  <th>Recipient</th>
-                  <th>Role &amp; Terms</th>
-                  <th>Verification ID</th>
-                  <th>Status</th>
-                  <th>Actions</th>
+                  <th>Employee</th>
+                  <th>Offer Letter</th>
+                  <th>Certificate of Appreciation</th>
                 </tr>
               </thead>
               <tbody>
-                {documents.map((doc) => (
-                  <tr key={doc._id}>
-                    <td><strong>{doc.type}</strong></td>
-                    <td>
-                      <div>{doc.recipientName}</div>
-                      <div className="muted small">{doc.recipientId}</div>
-                    </td>
-                    <td>
-                      <div>{doc.role}</div>
-                      <div className="muted small">{doc.stipend}</div>
-                    </td>
-                    <td><code>{doc.verificationCode}</code></td>
-                    <td>
-                      <span className="status-pill" style={{ background: doc.adminSigned ? '#2f9e5b' : '#b5852f' }}>
-                        {doc.status}
-                      </span>
-                    </td>
-                    <td>
-                      <div className="row-actions">
-                        <button type="button" className="btn-mini" onClick={() => setPreviewDoc(doc)}>
-                          <span className="material-symbols-outlined">visibility</span>Preview
-                        </button>
-                        {!doc.adminSigned && (
-                          <button type="button" className="btn-mini approve" onClick={() => coSignDocument(doc)}>
-                            <span className="material-symbols-outlined">draw</span>Co-Sign
-                          </button>
+                {groupDocumentsByEmployee(approvedStaff, documents)
+                  .filter(({ employee, offerDoc, certDoc }) =>
+                    matchesQuery(
+                      employee.name,
+                      employee.internId,
+                      employee.role,
+                      offerDoc?.verificationCode,
+                      certDoc?.verificationCode
+                    )
+                  )
+                  .map(({ employee, offerDoc, certDoc }) => (
+                    <tr key={employee.internId}>
+                      <td>
+                        <strong>{employee.name}</strong>
+                        <div className="muted small">{employee.internId}</div>
+                        <div className="muted small">{employee.role}</div>
+                      </td>
+                      <td>
+                        {offerDoc ? (
+                          <div className="doc-slot-cell">
+                            <div className="doc-slot-meta">
+                              <span
+                                className="status-pill"
+                                style={{ background: offerDoc.adminSigned ? '#2f9e5b' : '#b5852f' }}
+                              >
+                                {offerDoc.status}
+                              </span>
+                              <code className="small">{offerDoc.verificationCode}</code>
+                            </div>
+                            <div className="row-actions">
+                              <button type="button" className="btn-mini" onClick={() => setPreviewDoc(offerDoc)}>
+                                <span className="material-symbols-outlined">picture_as_pdf</span>PDF
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-mini"
+                                onClick={() => openDocModalFor(employee, 'Offer Letter', offerDoc)}
+                              >
+                                <span className="material-symbols-outlined">edit</span>Edit
+                              </button>
+                              {(!offerDoc.adminSigned || offerDoc.status !== 'Issued') && (
+                                <button
+                                  type="button"
+                                  className="btn-mini approve"
+                                  onClick={() => coSignDocument(offerDoc)}
+                                >
+                                  <span className="material-symbols-outlined">send</span>
+                                  {offerDoc.adminSigned ? 'Send to Employee' : 'Sign & Send'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="doc-empty-box">
+                            <span className="doc-empty-msg">
+                              <span className="material-symbols-outlined">info</span>
+                              Offer letter not assigned yet
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-mini approve"
+                              onClick={() => openDocModalFor(employee, 'Offer Letter')}
+                            >
+                              <span className="material-symbols-outlined">add</span>Create Offer Letter
+                            </button>
+                          </div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td>
+                        {certDoc ? (
+                          <div className="doc-slot-cell">
+                            <div className="doc-slot-meta">
+                              <span
+                                className="status-pill"
+                                style={{ background: certDoc.adminSigned ? '#2f9e5b' : '#b5852f' }}
+                              >
+                                {certDoc.status}
+                              </span>
+                              <code className="small">{certDoc.verificationCode}</code>
+                            </div>
+                            <div className="row-actions">
+                              <button type="button" className="btn-mini" onClick={() => setPreviewDoc(certDoc)}>
+                                <span className="material-symbols-outlined">picture_as_pdf</span>PDF
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-mini"
+                                onClick={() => openDocModalFor(employee, 'Certificate of Appreciation', certDoc)}
+                              >
+                                <span className="material-symbols-outlined">edit</span>Edit
+                              </button>
+                              {(!certDoc.adminSigned || certDoc.status !== 'Issued') && (
+                                <button
+                                  type="button"
+                                  className="btn-mini approve"
+                                  onClick={() => coSignDocument(certDoc)}
+                                >
+                                  <span className="material-symbols-outlined">send</span>
+                                  {certDoc.adminSigned ? 'Send to Employee' : 'Sign & Send'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="doc-empty-box">
+                            <span className="doc-empty-msg">
+                              <span className="material-symbols-outlined">info</span>
+                              Certificate not assigned yet
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-mini approve"
+                              onClick={() => openDocModalFor(employee, 'Certificate of Appreciation')}
+                            >
+                              <span className="material-symbols-outlined">add</span>Create Certificate
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>
 
+          {docModal && (
+            <div className="modal-overlay" onClick={() => setDocModal(false)}>
+              <form className="panel modal modal-wide" onClick={(e) => e.stopPropagation()} onSubmit={createDocumentRecord}>
+                <div className="modal-head">
+                  <h3>Generate Filled PDF Document</h3>
+                  <button type="button" className="modal-close" onClick={() => setDocModal(false)}>
+                    <span className="material-symbols-outlined">close</span>
+                  </button>
+                </div>
+                <div className="modal-body">
+                  <div className="form-row">
+                    <div className="form-field">
+                      <label>Document Type</label>
+                      <select
+                        value={docForm.type}
+                        onChange={(e) => setDocForm({ ...docForm, type: e.target.value })}
+                      >
+                        <option value="Offer Letter">Offer Letter</option>
+                        <option value="Certificate of Appreciation">Certificate of Appreciation</option>
+                      </select>
+                    </div>
+                    <div className="form-field">
+                      <label>Employee <span className="req">*</span></label>
+                      <select
+                        value={docForm.recipientId}
+                        onChange={(e) => handleSelectDocRecipient(e.target.value)}
+                        required
+                      >
+                        <option value="">Select Employee</option>
+                        {approvedStaff.map((s) => (
+                          <option key={s.internId} value={s.internId}>
+                            {s.name} — {s.role} ({s.internId})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="form-row">
+                    <div className="form-field">
+                      <label>Issue Date</label>
+                      <input
+                        type="date"
+                        value={docForm.issueDate}
+                        onChange={(e) => setDocForm({ ...docForm, issueDate: e.target.value })}
+                      />
+                    </div>
+                    {docForm.type === 'Offer Letter' ? (
+                      <div className="form-field">
+                        <label>Duration</label>
+                        <input
+                          value={docForm.duration}
+                          onChange={(e) => setDocForm({ ...docForm, duration: e.target.value })}
+                          placeholder="e.g. 6 months"
+                        />
+                      </div>
+                    ) : (
+                      <div className="form-field">
+                        <label>Duration Phrase (Paragraph 1)</label>
+                        <input
+                          value={docForm.durationPhrase}
+                          onChange={(e) => setDocForm({ ...docForm, durationPhrase: e.target.value })}
+                          placeholder="e.g. just two months"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {docForm.type === 'Offer Letter' ? (
+                    <>
+                      <div className="form-row">
+                        <div className="form-field">
+                          <label>Start Date</label>
+                          <input
+                            type="date"
+                            value={docForm.startDate}
+                            onChange={(e) => setDocForm({ ...docForm, startDate: e.target.value })}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>End Date</label>
+                          <input
+                            type="date"
+                            value={docForm.endDate}
+                            onChange={(e) => setDocForm({ ...docForm, endDate: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                      <div className="form-row">
+                        <div className="form-field">
+                          <label>Working Hours</label>
+                          <input
+                            value={docForm.workingHours}
+                            onChange={(e) => setDocForm({ ...docForm, workingHours: e.target.value })}
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>Location</label>
+                          <input
+                            value={docForm.location}
+                            onChange={(e) => setDocForm({ ...docForm, location: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                      <div className="form-row">
+                        <div className="form-field">
+                          <label>Internship Phrase</label>
+                          <input
+                            value={docForm.internshipType}
+                            onChange={(e) => setDocForm({ ...docForm, internshipType: e.target.value })}
+                            placeholder="an unpaid internship"
+                          />
+                        </div>
+                        <div className="form-field">
+                          <label>Accept By Date</label>
+                          <input
+                            type="date"
+                            value={docForm.acceptByDate}
+                            onChange={(e) => setDocForm({ ...docForm, acceptByDate: e.target.value })}
+                          />
+                        </div>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="form-field">
+                      <label>Employee Work / Project Highlight (auto-filled)</label>
+                      <input
+                        value={docForm.workSummary}
+                        onChange={(e) => setDocForm({ ...docForm, workSummary: e.target.value })}
+                        placeholder="e.g. Core Attendance Platform · 2 completed tasks"
+                      />
+                    </div>
+                  )}
+                </div>
+                <div className="modal-footer">
+                  <button type="button" className="btn-mini" onClick={() => setDocModal(false)}>Cancel</button>
+                  <button
+                    type="button"
+                    className="btn-mini"
+                    onClick={() => {
+                      const draft = buildDraftDocument();
+                      if (!draft) {
+                        toast.error('Please select an approved employee first.');
+                        return;
+                      }
+                      setPreviewDoc(draft);
+                    }}
+                  >
+                    <span className="material-symbols-outlined">visibility</span>Live Preview
+                  </button>
+                  <button type="submit">Generate &amp; Preview PDF</button>
+                </div>
+              </form>
+            </div>
+          )}
+
           {previewDoc && (
             <div className="modal-overlay" onClick={() => setPreviewDoc(null)}>
-              <div className="panel modal modal-wide" onClick={(e) => e.stopPropagation()}>
+              <div className="panel modal modal-pdf" onClick={(e) => e.stopPropagation()}>
                 <div className="modal-head">
-                  <h3>GSPL {previewDoc.type} Preview</h3>
+                  <h3>{previewDoc.type} — {previewDoc.recipientName}</h3>
                   <button type="button" className="modal-close" onClick={() => setPreviewDoc(null)}>
                     <span className="material-symbols-outlined">close</span>
                   </button>
                 </div>
                 <div className="modal-body">
-                  <div className="letter-preview">
-                    <div className="letter-head">
-                      <div>
-                        <strong style={{ color: '#ae2f34', fontSize: '1.2rem' }}>GENIUS SOFTTECH PVT. LTD. (GSPL)</strong>
-                        <div className="muted small">Official {previewDoc.type} · Ref: {previewDoc.verificationCode}</div>
-                      </div>
-                      <span className="leader-badge">{previewDoc.status}</span>
-                    </div>
-                    <p style={{ marginTop: 14 }}>
-                      Dear <strong>{previewDoc.recipientName}</strong> ({previewDoc.recipientId}),
-                    </p>
-                    <p>
-                      Following dual approval by HR and Executive Management, we are pleased to confirm your engagement as{' '}
-                      <strong>{previewDoc.role}</strong> with GSPL effective <strong>{previewDoc.startDate || 'Immediate'}</strong>.
-                    </p>
-                    <p>
-                      Compensation / Program Track: <strong>{previewDoc.stipend}</strong>.
-                    </p>
-                    <div className="letter-sigs">
-                      <div>
-                        <div className="sig-line">{previewDoc.adminSigned ? '✓ Digitally Co-Signed (Super Admin)' : 'Pending Super Admin Signature'}</div>
-                        <span className="muted small">Super Admin Authorization</span>
-                      </div>
-                      <div>
-                        <div className="sig-line">IT &amp; HR Compliance Seal</div>
-                        <span className="muted small">Verification: {previewDoc.verificationCode}</span>
-                      </div>
-                    </div>
+                  <div className="pdf-preview-stage">
+                    <DocumentTemplate doc={previewDoc} />
                   </div>
                 </div>
                 <div className="modal-footer">
-                  <button type="button" className="btn-mini" onClick={() => window.print()}>Print / Save PDF</button>
+                  <button type="button" className="btn-mini" onClick={() => window.print()}>
+                    <span className="material-symbols-outlined">picture_as_pdf</span>Print / Save PDF
+                  </button>
                   <button type="button" className="btn-mini approve" onClick={() => setPreviewDoc(null)}>Close</button>
                 </div>
               </div>
@@ -1251,8 +1604,15 @@ const SuperAdminDashboard = () => {
         </section>
       )}
 
-      {tab === 'Future Stuff' && (
-        <FutureWorkPanel roleName="Super Admin" items={SUPER_ADMIN_FUTURE} />
+      {tab === 'Employees & Access' && (
+        <EmployeeAccessPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          actorName={session.name || 'Super Admin'}
+          actorRole="super-admin"
+          searchQuery={search}
+        />
       )}
     </PortalLayout>
   );

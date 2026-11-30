@@ -1033,20 +1033,27 @@ app.post('/api/portal/login', async (req, res) => {
     }
 
     // Fallback to PocketBase approved applications by email or internId
-    const pb = await getPb();
-    const matches = await pb.collection('applications').getFullList({
-      filter: pb.filter('(email = {:v} || internId = {:v}) && status = "approved"', { v: rawId }),
-    });
-    const appRecord = matches[0];
+    let appRecord = null;
+    try {
+      const pb = await getPb();
+      const matches = await pb.collection('applications').getFullList({
+        filter: pb.filter('(email = {:v} || internId = {:v}) && status = "approved"', { v: rawId }),
+      });
+      appRecord = matches[0] || null;
+    } catch (pbErr) {
+      return res.status(404).json({ error: 'Account not found on backend.', fallback: true });
+    }
     if (!appRecord) {
-      return res.status(401).json({ error: 'Invalid Employee Code / Work Email ID, or account not approved.' });
+      return res.status(404).json({ error: 'Account not found on backend.', fallback: true });
     }
 
-    const role = appRecord.isSuperAdmin
-      ? 'super-admin'
-      : appRecord.isTeamLeader
-      ? 'team-leader'
-      : 'employee';
+    const role =
+      appRecord.portalRole ||
+      (appRecord.isSuperAdmin
+        ? 'super-admin'
+        : appRecord.isTeamLeader
+        ? 'team-leader'
+        : 'employee');
     const expectedPassword = appRecord.password || PORTAL_PASSWORDS[role];
     if (password !== expectedPassword) {
       return res.status(401).json({ error: 'Invalid password.' });
@@ -1060,11 +1067,71 @@ app.post('/api/portal/login', async (req, res) => {
       id: appRecord.internId,
       name: appRecord.name,
       email: appRecord.email,
-      isTeamLeader: !!appRecord.isTeamLeader,
+      isTeamLeader: role === 'team-leader' || !!appRecord.isTeamLeader,
     });
   } catch (error) {
     console.error('Portal login error:', error);
     return res.status(500).json({ error: 'Server error during login.' });
+  }
+});
+
+// Send portal login credentials to a newly onboarded employee
+app.post('/api/portal/send-credentials', async (req, res) => {
+  try {
+    const { name, email, internId, password, role, portalRole, loginUrl } = req.body || {};
+    if (!name || !email || !internId || !password) {
+      return res.status(400).json({ error: 'Name, email, internId, and password are required.' });
+    }
+
+    const url = loginUrl || 'http://localhost:5174/login';
+    const subject = `Welcome to GSPL — Your Portal Login Credentials (${internId})`;
+    const html = `
+      <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+        <h2 style="color: #ae2f34;">Welcome to GSPL, ${name}!</h2>
+        <p>Your account has been created and you have been assigned the working role of <strong>${role || 'Employee'}</strong> (Portal Access: <strong>${portalRole || 'employee'}</strong>).</p>
+        <div style="background: #fbfaf8; border: 1px solid #e6e1e0; border-radius: 10px; padding: 14px 18px; margin: 16px 0;">
+          <div><strong>Login URL:</strong> <a href="${url}">${url}</a></div>
+          <div><strong>Work Email:</strong> ${email}</div>
+          <div><strong>Employee ID:</strong> ${internId}</div>
+          <div><strong>Temporary Password:</strong> <code>${password}</code></div>
+        </div>
+        <p>You can sign in using either your Work Email or Employee ID together with your password.</p>
+        <p><strong>Best regards,<br/>GSPL Admin &amp; HR Team</strong></p>
+      </div>
+    `;
+
+    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+      });
+      await transporter.sendMail({
+        from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
+        to: email,
+        subject,
+        html,
+      });
+      return res.status(200).json({ ok: true, delivered: true });
+    }
+
+    if (process.env.MAIL_SECRET_KEY) {
+      await new Promise((resolve, reject) => {
+        sendMailProxy({ to: email, subject, html }, (err, info) => {
+          if (err) reject(err);
+          else resolve(info);
+        });
+      });
+      return res.status(200).json({ ok: true, delivered: true });
+    }
+
+    return res.status(200).json({
+      ok: true,
+      delivered: false,
+      message: 'SMTP/Mail proxy not configured; credentials logged in portal.',
+    });
+  } catch (error) {
+    console.error('Error sending credentials email:', error);
+    return res.status(200).json({ ok: true, delivered: false, message: error.message });
   }
 });
 
