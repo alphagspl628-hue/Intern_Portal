@@ -3,18 +3,13 @@ import axios from 'axios';
 import { API } from '../config';
 import { useToast } from '../Toast';
 import { isBlank } from '../validation';
+import { getNextEmployeeId } from '../utils/employeeId';
 
 const PORTAL_ROLE_OPTIONS = [
   { value: 'employee', label: 'Employee (/employee)' },
   { value: 'team-leader', label: 'Team Leader (/team-leader)' },
   { value: 'hr', label: 'HR (/hr)' },
   { value: 'it', label: 'IT (/it)' },
-];
-
-const RESERVED_EMPLOYEE_IDS = [
-  'EMP-2026-0001', // Super Admin
-  'EMP-2026-0002', // HR
-  'EMP-2026-0005', // IT
 ];
 
 function generatePassword() {
@@ -26,40 +21,6 @@ function generatePassword() {
     for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 1e9);
   }
   return Array.from(arr, (n) => chars[n % chars.length]).join('');
-}
-
-function getTakenEmployeeIds(store) {
-  const taken = new Set(RESERVED_EMPLOYEE_IDS.map((id) => id.toUpperCase()));
-  (store?.applications || []).forEach((a) => {
-    if (a.internId) taken.add(String(a.internId).trim().toUpperCase());
-  });
-  (store?.onboardingRecords || []).forEach((o) => {
-    if (o.internId) taken.add(String(o.internId).trim().toUpperCase());
-  });
-  (store?.documents || []).forEach((d) => {
-    if (d.recipientId) taken.add(String(d.recipientId).trim().toUpperCase());
-  });
-  (store?.teams || []).forEach((t) => {
-    if (t.leaderId) taken.add(String(t.leaderId).trim().toUpperCase());
-    if (t.viceLeaderId) taken.add(String(t.viceLeaderId).trim().toUpperCase());
-    (t.members || []).forEach((id) => taken.add(String(id).trim().toUpperCase()));
-  });
-  return taken;
-}
-
-function getNextEmployeeId(store) {
-  const year = new Date().getFullYear();
-  const prefix = `EMP-${year}-`;
-  const taken = getTakenEmployeeIds(store);
-  const usedNums = new Set(
-    Array.from(taken)
-      .filter((id) => id.startsWith(prefix))
-      .map((id) => parseInt(id.slice(prefix.length), 10))
-      .filter((n) => !Number.isNaN(n))
-  );
-  let n = 1;
-  while (usedNums.has(n)) n++;
-  return `${prefix}${String(n).padStart(4, '0')}`;
 }
 
 function resolvePortalRole(staff) {

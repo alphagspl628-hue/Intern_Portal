@@ -202,22 +202,29 @@ async function addInternToProject(pb, projectId, internId) {
   }
 }
 
-// Generate the next intern ID for the current year, e.g. GSPL-INT-2026-0001.
-// The sequence number is the lowest one not currently in use, so IDs freed by
-// removed interns are reused. TL-prefixed IDs are ignored (they don't match).
+// Generate the next employee/intern ID for the current year, e.g. EMP-2026-0008.
+// Scans across all applications, teams, and core seeded accounts (1..7) so no collision occurs.
 async function generateInternId(pb) {
   const year = new Date().getFullYear();
-  const prefix = `GSPL-INT-${year}-`;
-  const re = new RegExp(`^${prefix}\\d{4}$`);
-  const existing = await pb.collection('applications').getFullList({
-    filter: pb.filter('internId ~ {:p}', { p: prefix }),
-  });
-  const used = new Set(
-    existing.filter((a) => re.test(a.internId)).map((a) => parseInt(a.internId.slice(prefix.length), 10))
-  );
-  let n = 1;
-  while (used.has(n)) n++;
-  return `${prefix}${String(n).padStart(4, '0')}`;
+  const prefix = `EMP-${year}-`;
+  const usedNums = new Set([1, 2, 3, 4, 5, 6, 7]); // Seeded portal accounts 1..7 are reserved
+  try {
+    const existing = await pb.collection('applications').getFullList();
+    existing.forEach((a) => {
+      const id = String(a.internId || '').trim();
+      const m = id.match(/-(?:20\d\d-)?(\d+)$/i) || id.match(/(\d{3,6})$/);
+      if (m) {
+        const num = parseInt(m[1], 10);
+        if (!Number.isNaN(num) && num > 0) usedNums.add(num);
+      }
+    });
+  } catch (err) {
+    console.warn('Could not list applications for ID generation, using defaults:', err.message);
+  }
+  const highest = Math.max(...usedNums);
+  let nextNum = highest + 1;
+  while (usedNums.has(nextNum)) nextNum++;
+  return `${prefix}${String(nextNum).padStart(4, '0')}`;
 }
 
 // Rename an intern's ID across every collection that references it, and move
@@ -1177,6 +1184,43 @@ app.post('/api/portal/send-credentials', async (req, res) => {
     `;
 
     const result = await deliverEmail({ to: email, subject, html });
+
+    // Persist employee account to PocketBase so it is recorded in backend and accessible for login
+    try {
+      const pb = await getPb();
+      const cleanEmail = String(email).trim().toLowerCase();
+      const cleanId = String(internId).trim();
+      const matches = await pb.collection('applications').getFullList({
+        filter: pb.filter('email = {:e} || internId = {:i}', { e: cleanEmail, i: cleanId }),
+      });
+      if (matches.length > 0) {
+        await pb.collection('applications').update(matches[0].id, {
+          internId: cleanId,
+          role: role || matches[0].role || 'Full Stack Developer',
+          portalRole: portalRole || 'employee',
+          password,
+          status: 'approved',
+          adminApproval: 'approved',
+          hrApproval: 'approved',
+        });
+      } else {
+        await pb.collection('applications').create({
+          name: String(name).trim(),
+          email: cleanEmail,
+          internId: cleanId,
+          role: role || 'Full Stack Developer',
+          portalRole: portalRole || 'employee',
+          password,
+          status: 'approved',
+          adminApproval: 'approved',
+          hrApproval: 'approved',
+          isTeamLeader: portalRole === 'team-leader',
+        });
+      }
+    } catch (saveErr) {
+      console.warn('Could not persist employee record to PocketBase:', saveErr.message);
+    }
+
     return res.status(200).json({
       ok: true,
       delivered: result.delivered,

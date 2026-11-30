@@ -606,6 +606,10 @@ export function usePortalStore() {
       updateStore((prev) => {
         const next = { ...prev };
         if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data) && appsRes.value.data.length > 0) {
+          const apiIds = new Set(appsRes.value.data.map((a) => a._id || a.id));
+          const apiEmails = new Set(appsRes.value.data.map((a) => (a.email || '').toLowerCase().trim()));
+          const apiInternIds = new Set(appsRes.value.data.map((a) => (a.internId || '').toUpperCase().trim()));
+
           const existingById = new Map(prev.applications.map((a) => [a._id, a]));
           const merged = appsRes.value.data.map((apiApp) => {
             const local = existingById.get(apiApp._id) || {};
@@ -616,7 +620,16 @@ export function usePortalStore() {
               adminApproval: local.adminApproval || (apiApp.status === 'approved' ? 'approved' : 'pending'),
             };
           });
-          next.applications = merged;
+
+          // Retain local applications (demo staff, directly onboarded staff) not in backend
+          const localOnly = prev.applications.filter((a) => {
+            const idMatch = apiIds.has(a._id) || (a.id && apiIds.has(a.id));
+            const emailMatch = a.email && apiEmails.has(a.email.toLowerCase().trim());
+            const internIdMatch = a.internId && apiInternIds.has(a.internId.toUpperCase().trim());
+            return !idMatch && !emailMatch && !internIdMatch;
+          });
+
+          next.applications = [...merged, ...localOnly];
         }
         if (projRes.status === 'fulfilled' && Array.isArray(projRes.value.data) && projRes.value.data.length > 0) {
           const existingById = new Map(prev.projects.map((p) => [p._id, p]));

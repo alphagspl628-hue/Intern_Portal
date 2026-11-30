@@ -12,6 +12,7 @@ import DocumentTemplate, {
   upsertDocument,
 } from '../components/DocumentTemplate';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
+import { getNextEmployeeId } from '../utils/employeeId';
 
 const STATUS_COLORS = {
   pending: '#b5852f',
@@ -133,8 +134,7 @@ const SuperAdminDashboard = () => {
 
   // Dual Approval final step
   const finalApproveApplicant = async (app) => {
-    const nextNum = String(approvedStaff.length + 1).padStart(4, '0');
-    const newId = app.internId || `EMP-2026-${nextNum}`;
+    const newId = app.internId || getNextEmployeeId(store);
     const chosenTeamId = assignTeamChoice[app._id] || teams[0]?._id || '';
 
     try {
