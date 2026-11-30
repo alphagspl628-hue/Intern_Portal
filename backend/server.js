@@ -38,19 +38,28 @@ async function deliverEmail(options) {
 
   let smtpError = '';
   if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-    try {
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-        connectionTimeout: 7000,
-        greetingTimeout: 7000,
-        socketTimeout: 10000,
-      });
-      const info = await transporter.sendMail({ from, to, subject, html });
-      return { delivered: true, via: 'smtp', info };
-    } catch (err) {
-      smtpError = err?.message || String(err);
-      console.error('Direct SMTP error (will try Vercel proxy if configured):', smtpError);
+    // Render containers do not have outbound IPv6 routing (causes ENETUNREACH on
+    // smtp.gmail.com). Force IPv4 (`family: 4`) and try port 587 STARTTLS, then 465 SSL.
+    const smtpConfigs = [
+      { host: 'smtp.gmail.com', port: 587, secure: false },
+      { host: 'smtp.gmail.com', port: 465, secure: true },
+    ];
+    for (const cfg of smtpConfigs) {
+      try {
+        const transporter = nodemailer.createTransport({
+          ...cfg,
+          family: 4,
+          auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+          connectionTimeout: 7000,
+          greetingTimeout: 7000,
+          socketTimeout: 10000,
+        });
+        const info = await transporter.sendMail({ from, to, subject, html });
+        return { delivered: true, via: `smtp-${cfg.port}`, info };
+      } catch (err) {
+        smtpError = err?.message || String(err);
+        console.error(`Direct SMTP (${cfg.port}) error:`, smtpError);
+      }
     }
   }
 
