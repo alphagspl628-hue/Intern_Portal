@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { API } from './config';
 import { useToast } from './Toast';
-import { isBlank } from './validation';
+import { isBlank, toDateTimeLocal } from './validation';
 import PortalLayout from './components/PortalLayout';
 import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from './components/EmployeeDocumentsPanel';
 import { sendPortalNotification } from './utils/portalMail';
@@ -32,6 +32,7 @@ const TeamLeaderDashboard = () => {
     priority: 'Medium',
     dueDate: '',
   });
+  const [editingMeetId, setEditingMeetId] = useState(null);
   const [meetForm, setMeetForm] = useState({
     title: '',
     roleTarget: 'All Team',
@@ -40,6 +41,7 @@ const TeamLeaderDashboard = () => {
     scheduledAt: '',
     link: '',
     notes: '',
+    status: 'scheduled',
   });
   const [reviewNotes, setReviewNotes] = useState({});
 
@@ -137,6 +139,57 @@ const TeamLeaderDashboard = () => {
     );
   };
 
+  const resetMeetForm = () => {
+    setEditingMeetId(null);
+    setMeetForm({
+      title: '',
+      roleTarget: 'All Team',
+      requirementTag: 'Sprint Planning',
+      memberIds: [],
+      scheduledAt: '',
+      link: '',
+      notes: '',
+      status: 'scheduled',
+    });
+  };
+
+  const startEditMeeting = (m) => {
+    setEditingMeetId(m._id);
+    setMeetForm({
+      title: m.title || '',
+      roleTarget: m.roleTarget || 'All Team',
+      requirementTag: m.requirementTag || 'Sprint Planning',
+      memberIds: (m.attendees || []).map((a) => a.internId).filter(Boolean),
+      scheduledAt: toDateTimeLocal(m.scheduledAt),
+      link: m.link || '',
+      notes: m.notes || '',
+      status: m.status || 'scheduled',
+    });
+  };
+
+  const deleteMeeting = async (m) => {
+    if (!window.confirm(`Delete meeting “${m.title}”?`)) return;
+    try {
+      await axios.delete(`${API}/api/meetings/${m._id}`, { timeout: 2500 });
+    } catch {
+      // Offline / local store deletion
+    }
+    updateStore((prev) => ({
+      ...prev,
+      meetings: prev.meetings.filter((x) => x._id !== m._id),
+    }));
+    addAuditLog({
+      actor: leaderProfile.name,
+      role: 'team-leader',
+      module: 'Role Meetings',
+      action: `Deleted meeting “${m.title}”`,
+      target: m.roleTarget || 'All Team',
+      severity: 'warning',
+    });
+    if (editingMeetId === m._id) resetMeetForm();
+    toast.success(`Meeting “${m.title}” deleted.`);
+  };
+
   const scheduleRoleMeeting = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
@@ -149,6 +202,42 @@ const TeamLeaderDashboard = () => {
         : meetForm.roleTarget === 'All Team'
         ? teamMembers
         : teamMembers.filter((m) => m.role === meetForm.roleTarget);
+
+    if (editingMeetId) {
+      updateStore((prev) => ({
+        ...prev,
+        meetings: prev.meetings.map((m) =>
+          m._id === editingMeetId
+            ? {
+                ...m,
+                title: meetForm.title,
+                roleTarget: meetForm.roleTarget,
+                requirementTag: meetForm.requirementTag,
+                attendeeName: `${meetForm.roleTarget} (${meetForm.requirementTag})`,
+                attendees: targetedMembers.map((mem) => ({
+                  internId: mem.internId,
+                  name: mem.name,
+                  email: mem.email,
+                })),
+                scheduledAt: meetForm.scheduledAt,
+                link: meetForm.link,
+                notes: meetForm.notes,
+                status: meetForm.status || m.status || 'scheduled',
+              }
+            : m
+        ),
+      }));
+      addAuditLog({
+        actor: leaderProfile.name,
+        role: 'team-leader',
+        module: 'Role Meetings',
+        action: `Updated meeting “${meetForm.title}”`,
+        target: `${targetedMembers.length} members`,
+      });
+      resetMeetForm();
+      toast.success('Meeting updated.');
+      return;
+    }
 
     const newMeet = {
       _id: `meet-${Date.now()}`,
@@ -183,15 +272,7 @@ const TeamLeaderDashboard = () => {
       notes: meetForm.notes,
       actorName: leaderProfile.name,
     });
-    setMeetForm({
-      title: '',
-      roleTarget: 'All Team',
-      requirementTag: 'Sprint Planning',
-      memberIds: [],
-      scheduledAt: '',
-      link: '',
-      notes: '',
-    });
+    resetMeetForm();
     toast.success(
       mailRes.deliveredCount > 0
         ? `Meeting scheduled & emailed to ${mailRes.deliveredCount} team member(s).`
@@ -350,7 +431,7 @@ const TeamLeaderDashboard = () => {
       {tab === 'Meetings' && (
         <div className="two-col">
           <section className="panel">
-            <h3>Schedule Role &amp; Requirement Meeting</h3>
+            <h3>{editingMeetId ? 'Edit Team / Role Meeting' : 'Schedule Role & Requirement Meeting'}</h3>
             <p className="muted small" style={{ marginBottom: 12 }}>
               Target a specific role and requirement type — matching members are invited automatically.
             </p>
@@ -416,6 +497,15 @@ const TeamLeaderDashboard = () => {
                 onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })}
                 required
               />
+              {editingMeetId && (
+                <select
+                  value={meetForm.status}
+                  onChange={(e) => setMeetForm({ ...meetForm, status: e.target.value })}
+                >
+                  <option value="scheduled">scheduled</option>
+                  <option value="completed">completed</option>
+                </select>
+              )}
               <div className="meet-row">
                 <input
                   placeholder="Google Meet link"
@@ -430,9 +520,19 @@ const TeamLeaderDashboard = () => {
                 onChange={(e) => setMeetForm({ ...meetForm, notes: e.target.value })}
               />
               <button type="submit">
-                <span className="material-symbols-outlined">event</span>
-                Schedule Role Meeting
+                <span className="material-symbols-outlined">{editingMeetId ? 'save' : 'event'}</span>
+                {editingMeetId ? 'Save Meeting Changes' : 'Schedule Role Meeting'}
               </button>
+              {editingMeetId && (
+                <button
+                  type="button"
+                  className="btn-mini"
+                  style={{ width: '100%', marginTop: 8 }}
+                  onClick={resetMeetForm}
+                >
+                  Cancel Edit
+                </button>
+              )}
             </form>
           </section>
 
@@ -445,7 +545,15 @@ const TeamLeaderDashboard = () => {
                   <div className="mini-card column" key={m._id}>
                     <div className="mini-card-head">
                       <strong>{m.title}</strong>
-                      <span className="leader-badge">{m.requirementTag || m.type || 'Sync'}</span>
+                      <div className="row-actions">
+                        <span className="leader-badge">{m.requirementTag || m.type || 'Sync'}</span>
+                        <span
+                          className="status-pill"
+                          style={{ background: m.status === 'completed' ? '#2f9e5b' : '#2f6fb5' }}
+                        >
+                          {m.status || 'scheduled'}
+                        </span>
+                      </div>
                     </div>
                     <div className="muted small">
                       Role: {m.roleTarget || 'All'} · {new Date(m.scheduledAt).toLocaleString()}
@@ -458,13 +566,35 @@ const TeamLeaderDashboard = () => {
                         ))}
                       </div>
                     )}
-                    {m.link && (
-                      <div className="meeting-actions">
+                    <div className="meeting-actions">
+                      {m.link && (
                         <a className="btn-mini meet-btn" href={m.link} target="_blank" rel="noreferrer">
                           <span className="material-symbols-outlined">videocam</span>Join Meet
                         </a>
-                      </div>
-                    )}
+                      )}
+                      {m.status !== 'completed' && (
+                        <button
+                          type="button"
+                          className="btn-mini approve"
+                          onClick={() =>
+                            updateStore((prev) => ({
+                              ...prev,
+                              meetings: prev.meetings.map((x) =>
+                                x._id === m._id ? { ...x, status: 'completed' } : x
+                              ),
+                            }))
+                          }
+                        >
+                          Mark Completed
+                        </button>
+                      )}
+                      <button type="button" className="btn-mini" onClick={() => startEditMeeting(m)}>
+                        <span className="material-symbols-outlined">edit</span>Edit
+                      </button>
+                      <button type="button" className="btn-mini danger" onClick={() => deleteMeeting(m)}>
+                        <span className="material-symbols-outlined">delete</span>Delete
+                      </button>
+                    </div>
                   </div>
                 ))}
             </div>

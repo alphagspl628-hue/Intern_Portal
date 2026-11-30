@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { API } from '../config';
 import { useToast } from '../Toast';
-import { isBlank } from '../validation';
+import { isBlank, toDateTimeLocal } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
 import { sendPortalNotification } from '../utils/portalMail';
@@ -74,8 +74,9 @@ const SuperAdminDashboard = () => {
     members: [],
   });
 
-  // Meeting creation modal state
+  // Meeting creation / edit modal state
   const [meetModal, setMeetModal] = useState(false);
+  const [editingMeetId, setEditingMeetId] = useState(null);
   const [meetForm, setMeetForm] = useState({
     title: '',
     type: 'Program Review',
@@ -86,6 +87,7 @@ const SuperAdminDashboard = () => {
     scheduledAt: '',
     link: '',
     notes: '',
+    status: 'scheduled',
   });
 
   // Offer letter & certificate builder + preview modals
@@ -431,12 +433,88 @@ const SuperAdminDashboard = () => {
     toast.success('Team leadership updated.');
   };
 
+  const resetMeetForm = () => {
+    setEditingMeetId(null);
+    setMeetForm({
+      title: '',
+      type: 'Program Review',
+      roleTarget: 'All Roles',
+      requirementTag: 'Leadership Sync',
+      attendeeName: 'All Team Leaders',
+      attendeeEmail: '',
+      scheduledAt: '',
+      link: '',
+      notes: '',
+      status: 'scheduled',
+    });
+  };
+
+  const openEditMeeting = (m) => {
+    setEditingMeetId(m._id);
+    setMeetForm({
+      title: m.title || '',
+      type: m.type || 'Program Review',
+      roleTarget: m.roleTarget || 'All Roles',
+      requirementTag: m.requirementTag || 'Leadership Sync',
+      attendeeName: m.attendeeName || '',
+      attendeeEmail: m.attendeeEmail || '',
+      scheduledAt: toDateTimeLocal(m.scheduledAt),
+      link: m.link || '',
+      notes: m.notes || '',
+      status: m.status || 'scheduled',
+    });
+    setMeetModal(true);
+  };
+
+  const deleteMeeting = async (m) => {
+    if (!window.confirm(`Delete meeting “${m.title}”?`)) return;
+    try {
+      await axios.delete(`${API}/api/meetings/${m._id}`, { timeout: 2500 });
+    } catch {
+      // Local store deletion handles demo/offline entries
+    }
+    updateStore((prev) => ({
+      ...prev,
+      meetings: prev.meetings.filter((x) => x._id !== m._id),
+    }));
+    addAuditLog({
+      actor: session.name || 'Super Admin',
+      role: 'super-admin',
+      module: 'Meetings',
+      action: `Deleted meeting “${m.title}”`,
+      target: m.attendeeName || 'All Staff',
+      severity: 'warning',
+    });
+    toast.success(`Meeting “${m.title}” deleted.`);
+  };
+
   const scheduleMeeting = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
       toast.error('Meeting title and date/time are required.');
       return;
     }
+
+    if (editingMeetId) {
+      updateStore((prev) => ({
+        ...prev,
+        meetings: prev.meetings.map((m) =>
+          m._id === editingMeetId ? { ...m, ...meetForm } : m
+        ),
+      }));
+      addAuditLog({
+        actor: session.name || 'Super Admin',
+        role: 'super-admin',
+        module: 'Meetings',
+        action: `Updated meeting “${meetForm.title}”`,
+        target: meetForm.attendeeName || 'All Staff',
+      });
+      resetMeetForm();
+      setMeetModal(false);
+      toast.success('Meeting updated.');
+      return;
+    }
+
     const newMeet = {
       _id: `meet-${Date.now()}`,
       ...meetForm,
@@ -476,17 +554,7 @@ const SuperAdminDashboard = () => {
       actorName: session.name || 'Super Admin',
     });
 
-    setMeetForm({
-      title: '',
-      type: 'Program Review',
-      roleTarget: 'All Roles',
-      requirementTag: 'Leadership Sync',
-      attendeeName: 'All Team Leaders',
-      attendeeEmail: '',
-      scheduledAt: '',
-      link: '',
-      notes: '',
-    });
+    resetMeetForm();
     setMeetModal(false);
     toast.success(
       mailRes.deliveredCount > 0
@@ -1265,7 +1333,14 @@ const SuperAdminDashboard = () => {
       {tab === 'Meetings' && (
         <div>
           <div className="content-head">
-            <button type="button" className="btn-primary" onClick={() => setMeetModal(true)}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                resetMeetForm();
+                setMeetModal(true);
+              }}
+            >
               <span className="material-symbols-outlined">video_call</span>
               Schedule Program Meeting
             </button>
@@ -1301,6 +1376,12 @@ const SuperAdminDashboard = () => {
                         Mark Completed
                       </button>
                     )}
+                    <button type="button" className="btn-mini" onClick={() => openEditMeeting(m)}>
+                      <span className="material-symbols-outlined">edit</span>Edit
+                    </button>
+                    <button type="button" className="btn-mini danger" onClick={() => deleteMeeting(m)}>
+                      <span className="material-symbols-outlined">delete</span>Delete
+                    </button>
                   </div>
                 </section>
               ))}
@@ -1310,7 +1391,7 @@ const SuperAdminDashboard = () => {
             <div className="modal-overlay" onClick={() => setMeetModal(false)}>
               <form className="panel modal" onClick={(e) => e.stopPropagation()} onSubmit={scheduleMeeting}>
                 <div className="modal-head">
-                  <h3>Schedule Meeting</h3>
+                  <h3>{editingMeetId ? 'Edit Meeting' : 'Schedule Meeting'}</h3>
                   <button type="button" className="modal-close" onClick={() => setMeetModal(false)}>
                     <span className="material-symbols-outlined">close</span>
                   </button>
@@ -1334,9 +1415,20 @@ const SuperAdminDashboard = () => {
                       />
                     </div>
                   </div>
-                  <div className="form-field">
-                    <label>Date &amp; Time <span className="req">*</span></label>
-                    <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
+                  <div className="form-row">
+                    <div className="form-field">
+                      <label>Date &amp; Time <span className="req">*</span></label>
+                      <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
+                    </div>
+                    {editingMeetId && (
+                      <div className="form-field">
+                        <label>Status</label>
+                        <select value={meetForm.status} onChange={(e) => setMeetForm({ ...meetForm, status: e.target.value })}>
+                          <option value="scheduled">scheduled</option>
+                          <option value="completed">completed</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                   <div className="form-field">
                     <label>Google Meet URL</label>
@@ -1352,7 +1444,7 @@ const SuperAdminDashboard = () => {
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn-mini" onClick={() => setMeetModal(false)}>Cancel</button>
-                  <button type="submit">Schedule</button>
+                  <button type="submit">{editingMeetId ? 'Save Changes' : 'Schedule'}</button>
                 </div>
               </form>
             </div>

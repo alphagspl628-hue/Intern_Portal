@@ -3,7 +3,7 @@ import axios from 'axios';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { API } from '../config';
 import { useToast } from '../Toast';
-import { isBlank } from '../validation';
+import { isBlank, toDateTimeLocal } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
 import { sendPortalNotification, sendDirectEmail } from '../utils/portalMail';
@@ -48,6 +48,7 @@ const HRDashboard = () => {
   const [mailFolder, setMailFolder] = useState('compose');
   const [mailForm, setMailForm] = useState({ to: '', subject: '', body: '' });
   const [meetModal, setMeetModal] = useState(false);
+  const [editingMeetId, setEditingMeetId] = useState(null);
   const [meetForm, setMeetForm] = useState({
     title: '',
     attendeeName: '',
@@ -55,6 +56,7 @@ const HRDashboard = () => {
     scheduledAt: '',
     link: '',
     notes: '',
+    status: 'scheduled',
   });
   const [noteDraft, setNoteDraft] = useState({});
 
@@ -132,12 +134,82 @@ const HRDashboard = () => {
     }));
   };
 
+  const resetMeetForm = () => {
+    setEditingMeetId(null);
+    setMeetForm({
+      title: '',
+      attendeeName: '',
+      attendeeEmail: '',
+      scheduledAt: '',
+      link: '',
+      notes: '',
+      status: 'scheduled',
+    });
+  };
+
+  const openEditMeeting = (m) => {
+    setEditingMeetId(m._id);
+    setMeetForm({
+      title: m.title || '',
+      attendeeName: m.attendeeName || '',
+      attendeeEmail: m.attendeeEmail || '',
+      scheduledAt: toDateTimeLocal(m.scheduledAt),
+      link: m.link || '',
+      notes: m.notes || '',
+      status: m.status || 'scheduled',
+    });
+    setMeetModal(true);
+  };
+
+  const deleteMeeting = async (m) => {
+    if (!window.confirm(`Delete meeting “${m.title}”?`)) return;
+    try {
+      await axios.delete(`${API}/api/meetings/${m._id}`, { timeout: 2500 });
+    } catch {
+      // Local store deletion handles demo/offline entries
+    }
+    updateStore((prev) => ({
+      ...prev,
+      meetings: prev.meetings.filter((x) => x._id !== m._id),
+    }));
+    addAuditLog({
+      actor: session.name || 'HR Manager',
+      role: 'hr',
+      module: 'Meetings',
+      action: `Deleted meeting “${m.title}”`,
+      target: m.attendeeName || m.attendeeEmail || 'General',
+      severity: 'warning',
+    });
+    toast.success(`Meeting “${m.title}” deleted.`);
+  };
+
   const scheduleInterview = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
       toast.error('Interview title and date/time are required.');
       return;
     }
+
+    if (editingMeetId) {
+      updateStore((prev) => ({
+        ...prev,
+        meetings: prev.meetings.map((m) =>
+          m._id === editingMeetId ? { ...m, ...meetForm } : m
+        ),
+      }));
+      addAuditLog({
+        actor: session.name || 'HR Manager',
+        role: 'hr',
+        module: 'Interviews',
+        action: `Updated meeting “${meetForm.title}”`,
+        target: meetForm.attendeeName || meetForm.attendeeEmail,
+      });
+      resetMeetForm();
+      setMeetModal(false);
+      toast.success('Meeting updated.');
+      return;
+    }
+
     const newMeet = {
       _id: `meet-${Date.now()}`,
       type: 'Interview',
@@ -168,7 +240,7 @@ const HRDashboard = () => {
         actorName: session.name || 'HR Manager',
       });
     }
-    setMeetForm({ title: '', attendeeName: '', attendeeEmail: '', scheduledAt: '', link: '', notes: '' });
+    resetMeetForm();
     setMeetModal(false);
     toast.success(
       mailRes.deliveredCount > 0
@@ -480,7 +552,14 @@ const HRDashboard = () => {
       {tab === 'Meetings' && (
         <div>
           <div className="content-head">
-            <button type="button" className="btn-primary" onClick={() => setMeetModal(true)}>
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => {
+                resetMeetForm();
+                setMeetModal(true);
+              }}
+            >
               <span className="material-symbols-outlined">video_call</span>
               Schedule Interview
             </button>
@@ -522,6 +601,12 @@ const HRDashboard = () => {
                         Mark Done
                       </button>
                     )}
+                    <button type="button" className="btn-mini" onClick={() => openEditMeeting(m)}>
+                      <span className="material-symbols-outlined">edit</span>Edit
+                    </button>
+                    <button type="button" className="btn-mini danger" onClick={() => deleteMeeting(m)}>
+                      <span className="material-symbols-outlined">delete</span>Delete
+                    </button>
                   </div>
                 </section>
               ))}
@@ -531,7 +616,7 @@ const HRDashboard = () => {
             <div className="modal-overlay" onClick={() => setMeetModal(false)}>
               <form className="panel modal" onClick={(e) => e.stopPropagation()} onSubmit={scheduleInterview}>
                 <div className="modal-head">
-                  <h3>Schedule Candidate Interview</h3>
+                  <h3>{editingMeetId ? 'Edit Meeting / Interview' : 'Schedule Candidate Interview'}</h3>
                   <button type="button" className="modal-close" onClick={() => setMeetModal(false)}>
                     <span className="material-symbols-outlined">close</span>
                   </button>
@@ -551,9 +636,20 @@ const HRDashboard = () => {
                       <input type="email" value={meetForm.attendeeEmail} onChange={(e) => setMeetForm({ ...meetForm, attendeeEmail: e.target.value })} />
                     </div>
                   </div>
-                  <div className="form-field">
-                    <label>Date &amp; Time <span className="req">*</span></label>
-                    <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
+                  <div className="form-row">
+                    <div className="form-field">
+                      <label>Date &amp; Time <span className="req">*</span></label>
+                      <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
+                    </div>
+                    {editingMeetId && (
+                      <div className="form-field">
+                        <label>Status</label>
+                        <select value={meetForm.status} onChange={(e) => setMeetForm({ ...meetForm, status: e.target.value })}>
+                          <option value="scheduled">scheduled</option>
+                          <option value="completed">completed</option>
+                        </select>
+                      </div>
+                    )}
                   </div>
                   <div className="form-field">
                     <label>Google Meet Link</label>
@@ -566,7 +662,7 @@ const HRDashboard = () => {
                 </div>
                 <div className="modal-footer">
                   <button type="button" className="btn-mini" onClick={() => setMeetModal(false)}>Cancel</button>
-                  <button type="submit">Schedule Interview</button>
+                  <button type="submit">{editingMeetId ? 'Save Changes' : 'Schedule Interview'}</button>
                 </div>
               </form>
             </div>
