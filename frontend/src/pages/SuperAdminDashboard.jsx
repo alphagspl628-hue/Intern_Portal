@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
+import { sendPortalNotification } from '../utils/portalMail';
 import DocumentTemplate, {
   groupDocumentsByEmployee,
   upsertDocument,
@@ -221,7 +222,19 @@ const SuperAdminDashboard = () => {
       target: app.name,
       severity: 'success',
     });
-    toast.success(`Dual Approval complete — ${app.name} assigned ${newId}.`);
+    const mailRes = await sendPortalNotification({
+      type: 'approval',
+      recipients: [{ name: app.name, email: app.email }],
+      role: app.role,
+      internId: newId,
+      loginUrl: `${window.location.origin}/login`,
+      actorName: session.name || 'Super Admin',
+    });
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `Dual Approval complete — ${app.name} assigned ${newId} & emailed.`
+        : `Dual Approval complete — ${app.name} assigned ${newId}.`
+    );
   };
 
   const rejectApplicant = (app) => {
@@ -277,7 +290,27 @@ const SuperAdminDashboard = () => {
       requiredRoles: [],
     });
     setProjModal(false);
-    toast.success('New project requirement published.');
+
+    const assignedTeam = teams.find((t) => t._id === newProj.teamId);
+    const recipients = assignedTeam
+      ? assignedTeam.members.map((id) => staffById.get(id)).filter((m) => m && m.email)
+      : approvedStaff.filter((m) => m.email);
+    const mailRes = await sendPortalNotification({
+      type: 'project',
+      recipients: recipients.map((m) => ({ name: m.name, email: m.email })),
+      title: newProj.name,
+      program: newProj.program,
+      priority: newProj.priority,
+      deadline: newProj.deadline,
+      description: newProj.requirements || newProj.description,
+      loginUrl: `${window.location.origin}/login`,
+      actorName: session.name || 'Super Admin',
+    });
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `Project published & emailed to ${mailRes.deliveredCount} member(s).`
+        : 'New project requirement published.'
+    );
   };
 
   const updateProjectStatus = (projectId, status) => {
@@ -398,7 +431,7 @@ const SuperAdminDashboard = () => {
     toast.success('Team leadership updated.');
   };
 
-  const scheduleMeeting = (e) => {
+  const scheduleMeeting = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
       toast.error('Meeting title and date/time are required.');
@@ -419,6 +452,30 @@ const SuperAdminDashboard = () => {
       action: `Scheduled meeting “${meetForm.title}”`,
       target: meetForm.attendeeName,
     });
+
+    const explicitEmails = meetForm.attendeeEmail
+      .split(',')
+      .map((x) => x.trim())
+      .filter((x) => x.includes('@'))
+      .map((email) => ({ name: meetForm.attendeeName || 'Team Member', email }));
+
+    const recipients =
+      explicitEmails.length > 0
+        ? explicitEmails
+        : (meetForm.attendeeName || '').toLowerCase().includes('leader')
+          ? approvedStaff.filter((s) => s.isTeamLeader && s.email).map((s) => ({ name: s.name, email: s.email }))
+          : approvedStaff.filter((s) => s.email).map((s) => ({ name: s.name, email: s.email }));
+
+    const mailRes = await sendPortalNotification({
+      type: 'meeting',
+      recipients,
+      title: meetForm.title,
+      scheduledAt: meetForm.scheduledAt,
+      link: meetForm.link,
+      notes: meetForm.notes,
+      actorName: session.name || 'Super Admin',
+    });
+
     setMeetForm({
       title: '',
       type: 'Program Review',
@@ -431,7 +488,11 @@ const SuperAdminDashboard = () => {
       notes: '',
     });
     setMeetModal(false);
-    toast.success('Meeting scheduled.');
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `Meeting scheduled & invite emailed to ${mailRes.deliveredCount} attendee(s).`
+        : 'Meeting scheduled.'
+    );
   };
 
   const markMeetingDone = (id) => {
@@ -475,6 +536,15 @@ const SuperAdminDashboard = () => {
       action: `Co-signed & sent ${doc.type} (${doc.verificationCode})`,
       target: doc.recipientName,
       severity: 'success',
+    });
+    sendPortalNotification({
+      type: 'document',
+      recipients: [{ name: doc.recipientName, email: doc.recipientEmail }],
+      docType: doc.type,
+      role: doc.role,
+      verificationCode: doc.verificationCode,
+      loginUrl: `${window.location.origin}/login`,
+      actorName: session.name || 'Super Admin',
     });
     toast.success(`${doc.type} co-signed and sent to ${doc.recipientName}'s portal.`);
   };
@@ -560,7 +630,7 @@ const SuperAdminDashboard = () => {
     };
   };
 
-  const createDocumentRecord = (e) => {
+  const createDocumentRecord = async (e) => {
     e.preventDefault();
     const newDoc = buildDraftDocument();
     if (!newDoc) {
@@ -592,7 +662,20 @@ const SuperAdminDashboard = () => {
     });
     setDocModal(false);
     setPreviewDoc(newDoc);
-    toast.success(`${newDoc.type} assigned and delivered to ${newDoc.recipientName}.`);
+    const mailRes = await sendPortalNotification({
+      type: 'document',
+      recipients: [{ name: newDoc.recipientName, email: newDoc.recipientEmail }],
+      docType: newDoc.type,
+      role: newDoc.role,
+      verificationCode: newDoc.verificationCode,
+      loginUrl: `${window.location.origin}/login`,
+      actorName: session.name || 'Super Admin',
+    });
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `${newDoc.type} assigned, delivered to portal & emailed to ${newDoc.recipientName}.`
+        : `${newDoc.type} assigned and delivered to ${newDoc.recipientName}.`
+    );
   };
 
   const TABS = [
@@ -1243,9 +1326,17 @@ const SuperAdminDashboard = () => {
                       <input value={meetForm.attendeeName} onChange={(e) => setMeetForm({ ...meetForm, attendeeName: e.target.value })} />
                     </div>
                     <div className="form-field">
-                      <label>Date &amp; Time <span className="req">*</span></label>
-                      <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
+                      <label>Attendee Email(s) (optional)</label>
+                      <input
+                        value={meetForm.attendeeEmail}
+                        onChange={(e) => setMeetForm({ ...meetForm, attendeeEmail: e.target.value })}
+                        placeholder="Leave blank to email group"
+                      />
                     </div>
+                  </div>
+                  <div className="form-field">
+                    <label>Date &amp; Time <span className="req">*</span></label>
+                    <input type="datetime-local" value={meetForm.scheduledAt} onChange={(e) => setMeetForm({ ...meetForm, scheduledAt: e.target.value })} required />
                   </div>
                   <div className="form-field">
                     <label>Google Meet URL</label>

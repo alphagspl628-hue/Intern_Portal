@@ -6,6 +6,7 @@ import { useToast } from './Toast';
 import { isBlank } from './validation';
 import PortalLayout from './components/PortalLayout';
 import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from './components/EmployeeDocumentsPanel';
+import { sendPortalNotification } from './utils/portalMail';
 import { usePortalStore, clearPortalSession, getSessionUser } from './data/portalStore';
 
 const NEW_MEET_URL = 'https://meet.google.com/new';
@@ -114,10 +115,29 @@ const TeamLeaderDashboard = () => {
       target: member ? member.name : taskForm.internId,
     });
     setTaskForm({ internId: '', projectId: '', title: '', description: '', priority: 'Medium', dueDate: '' });
-    toast.success('Task & project assignment created.');
+    let mailRes = { deliveredCount: 0 };
+    if (member?.email) {
+      const proj = projects.find((p) => p._id === newTask.projectId);
+      mailRes = await sendPortalNotification({
+        type: 'task',
+        recipients: [{ name: member.name, email: member.email }],
+        title: newTask.title,
+        program: proj?.name || '',
+        priority: newTask.priority,
+        deadline: newTask.dueDate,
+        description: newTask.description,
+        loginUrl: `${window.location.origin}/login`,
+        actorName: leaderProfile.name,
+      });
+    }
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `Task assigned & emailed to ${member.name}.`
+        : 'Task & project assignment created.'
+    );
   };
 
-  const scheduleRoleMeeting = (e) => {
+  const scheduleRoleMeeting = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
       toast.error('Meeting title and date/time are required.');
@@ -154,6 +174,15 @@ const TeamLeaderDashboard = () => {
       action: `Scheduled ${meetForm.requirementTag} meeting for ${meetForm.roleTarget}`,
       target: `${targetedMembers.length} members`,
     });
+    const mailRes = await sendPortalNotification({
+      type: 'meeting',
+      recipients: targetedMembers.filter((m) => m.email).map((m) => ({ name: m.name, email: m.email })),
+      title: meetForm.title,
+      scheduledAt: meetForm.scheduledAt,
+      link: meetForm.link,
+      notes: meetForm.notes,
+      actorName: leaderProfile.name,
+    });
     setMeetForm({
       title: '',
       roleTarget: 'All Team',
@@ -163,7 +192,11 @@ const TeamLeaderDashboard = () => {
       link: '',
       notes: '',
     });
-    toast.success(`Meeting scheduled for ${targetedMembers.length} matching team member(s).`);
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? `Meeting scheduled & emailed to ${mailRes.deliveredCount} team member(s).`
+        : `Meeting scheduled for ${targetedMembers.length} matching team member(s).`
+    );
   };
 
   const reviewSubmission = (sub, nextStatus) => {

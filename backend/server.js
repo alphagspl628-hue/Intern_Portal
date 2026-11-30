@@ -25,34 +25,90 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 console.log("EMAIL_USER:", process.env.EMAIL_USER);
 console.log("EMAIL_PASS LENGTH:", process.env.EMAIL_PASS?.length);
 
-// Nodemailer Transporter Configuration (Replaced by Vercel Proxy)
-async function sendMailProxy(options, callback) {
-  const proxyUrl = process.env.VERCEL_MAIL_URL || 'https://intern-portal-flame.vercel.app/api/sendMail';
-  try {
-    const response = await fetch(proxyUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        to: options.to,
-        subject: options.subject,
-        html: options.html,
-        secret: process.env.MAIL_SECRET_KEY
-      })
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      if (callback) callback(new Error(result.error), null);
-      return;
+// Unified email delivery: tries direct Gmail SMTP (Nodemailer) first with a
+// short timeout, then falls back to the Vercel mail proxy over HTTPS.
+async function deliverEmail(options) {
+  const to = String(options?.to || '').trim();
+  const subject = String(options?.subject || '').trim();
+  const html = String(options?.html || '');
+  const from = options?.from || process.env.EMAIL_FROM || process.env.EMAIL_USER;
+  if (!to || !subject || !html) {
+    return { delivered: false, via: '', error: 'Missing to, subject, or html.' };
+  }
+
+  let smtpError = '';
+  if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
+    try {
+      const transporter = nodemailer.createTransport({
+        service: 'gmail',
+        auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+        connectionTimeout: 7000,
+        greetingTimeout: 7000,
+        socketTimeout: 10000,
+      });
+      const info = await transporter.sendMail({ from, to, subject, html });
+      return { delivered: true, via: 'smtp', info };
+    } catch (err) {
+      smtpError = err?.message || String(err);
+      console.error('Direct SMTP error (will try Vercel proxy if configured):', smtpError);
     }
-    if (callback) callback(null, result.info);
-  } catch (err) {
-    console.error('sendMailProxy error:', err);
-    if (callback) callback(err, null);
+  }
+
+  if (process.env.MAIL_SECRET_KEY) {
+    const proxyUrl = process.env.VERCEL_MAIL_URL || 'https://intern-portal-flame.vercel.app/api/sendMail';
+    try {
+      const response = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to,
+          subject,
+          html,
+          secret: process.env.MAIL_SECRET_KEY,
+        }),
+      });
+      const text = await response.text();
+      let result = {};
+      try { result = JSON.parse(text); } catch { result = { error: text }; }
+      if (response.ok) {
+        return { delivered: true, via: 'vercel-proxy', info: result.info };
+      }
+      const proxyErr = result?.error || `HTTP ${response.status}`;
+      console.error('Vercel proxy mail error:', proxyErr);
+      return { delivered: false, via: '', error: smtpError ? `${smtpError}; proxy: ${proxyErr}` : proxyErr };
+    } catch (err) {
+      const proxyErr = err?.message || String(err);
+      console.error('sendMailProxy fetch error:', proxyErr);
+      return { delivered: false, via: '', error: smtpError ? `${smtpError}; proxy: ${proxyErr}` : proxyErr };
+    }
+  }
+
+  return {
+    delivered: false,
+    via: '',
+    error: smtpError || 'Email credentials (EMAIL_USER/EMAIL_PASS or MAIL_SECRET_KEY) are not configured.',
+  };
+}
+
+// Backwards-compatible callback wrapper used across legacy routes.
+async function sendMailProxy(options, callback) {
+  const result = await deliverEmail(options);
+  if (result.delivered) {
+    if (callback) callback(null, result.info || { response: `Sent via ${result.via}` });
+  } else {
+    if (callback) callback(new Error(result.error || 'Email delivery failed.'), null);
   }
 }
 
 app.get("/verify-mail", async (req, res) => {
-  res.send("<p>Vercel Email Proxy Configured. Please ensure VERCEL_MAIL_URL and MAIL_SECRET_KEY are set.</p>");
+  const hasSmtp = Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
+  const hasProxy = Boolean(process.env.MAIL_SECRET_KEY);
+  res.json({
+    ok: hasSmtp || hasProxy,
+    smtpConfigured: hasSmtp,
+    proxyConfigured: hasProxy,
+    proxyUrl: process.env.VERCEL_MAIL_URL || 'https://intern-portal-flame.vercel.app/api/sendMail',
+  });
 });
 
 // Coerce a date/datetime value into the full ISO form PocketBase's `date` field
@@ -1100,38 +1156,192 @@ app.post('/api/portal/send-credentials', async (req, res) => {
       </div>
     `;
 
-    if (process.env.EMAIL_USER && process.env.EMAIL_PASS) {
-      const transporter = nodemailer.createTransport({
-        service: 'gmail',
-        auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-      });
-      await transporter.sendMail({
-        from: process.env.EMAIL_FROM || process.env.EMAIL_USER,
-        to: email,
-        subject,
-        html,
-      });
-      return res.status(200).json({ ok: true, delivered: true });
-    }
-
-    if (process.env.MAIL_SECRET_KEY) {
-      await new Promise((resolve, reject) => {
-        sendMailProxy({ to: email, subject, html }, (err, info) => {
-          if (err) reject(err);
-          else resolve(info);
-        });
-      });
-      return res.status(200).json({ ok: true, delivered: true });
-    }
-
+    const result = await deliverEmail({ to: email, subject, html });
     return res.status(200).json({
       ok: true,
-      delivered: false,
-      message: 'SMTP/Mail proxy not configured; credentials logged in portal.',
+      delivered: result.delivered,
+      via: result.via,
+      message: result.delivered ? `Email sent via ${result.via}.` : result.error,
     });
   } catch (error) {
     console.error('Error sending credentials email:', error);
     return res.status(200).json({ ok: true, delivered: false, message: error.message });
+  }
+});
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+// Generic direct mail endpoint (used by HR Gmail Compose)
+app.post('/api/sendMail', async (req, res) => {
+  try {
+    const { to, subject, body, html } = req.body || {};
+    if (!to || !subject || (!body && !html)) {
+      return res.status(400).json({ error: 'Recipient (to), subject, and body are required.' });
+    }
+    const finalHtml =
+      html ||
+      `<div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">${escapeHtml(body).replace(/\n/g, '<br/>')}</div>`;
+    const result = await deliverEmail({ to, subject, html: finalHtml });
+    return res.status(200).json({
+      ok: true,
+      delivered: result.delivered,
+      via: result.via,
+      error: result.error || '',
+    });
+  } catch (error) {
+    console.error('Error in /api/sendMail:', error);
+    return res.status(500).json({ ok: false, delivered: false, error: error.message });
+  }
+});
+
+// Unified portal event notification emails (meetings with Meet link, interviews, projects, tasks, documents, approvals)
+app.post('/api/portal/notify', async (req, res) => {
+  try {
+    const {
+      type,
+      recipients = [],
+      title = '',
+      scheduledAt = '',
+      link = '',
+      notes = '',
+      program = '',
+      priority = '',
+      deadline = '',
+      description = '',
+      docType = '',
+      verificationCode = '',
+      role = '',
+      internId = '',
+      loginUrl = 'https://intern-portal-flame.vercel.app/login',
+      actorName = 'GSPL Team',
+    } = req.body || {};
+
+    const validRecipients = (Array.isArray(recipients) ? recipients : [])
+      .filter((r) => r && r.email && String(r.email).includes('@'));
+
+    if (validRecipients.length === 0) {
+      return res.status(200).json({ ok: true, deliveredCount: 0, total: 0, error: 'No valid recipient email addresses.' });
+    }
+
+    const buildContent = (recipientName) => {
+      const safeName = escapeHtml(recipientName || 'Team Member');
+      if (type === 'meeting' || type === 'interview') {
+        const dt = scheduledAt ? new Date(scheduledAt) : null;
+        const whenStr = dt && !Number.isNaN(dt.getTime()) ? dt.toLocaleString('en-IN', { dateStyle: 'full', timeStyle: 'short' }) : scheduledAt || 'Scheduled';
+        const label = type === 'interview' ? 'Interview Scheduled' : 'Meeting Scheduled';
+        return {
+          subject: `${label} — ${title || 'GSPL Sync'}`,
+          html: `
+            <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+              <p>Hi <strong>${safeName}</strong>,</p>
+              <p>${type === 'interview' ? 'An interview has been scheduled with GSPL HR:' : `A meeting has been scheduled by <strong>${escapeHtml(actorName)}</strong>:`}</p>
+              <ul>
+                <li><strong>Title:</strong> ${escapeHtml(title)}</li>
+                <li><strong>Date &amp; Time:</strong> ${escapeHtml(whenStr)}</li>
+                ${link ? `<li><strong>Google Meet:</strong> <a href="${escapeHtml(link)}">${escapeHtml(link)}</a></li>` : ''}
+              </ul>
+              ${link ? `<p style="margin: 20px 0;"><a href="${escapeHtml(link)}" style="background:#1a73e8;color:#ffffff;text-decoration:none;padding:11px 20px;border-radius:8px;font-weight:700;display:inline-block;">Join Google Meet</a></p>` : ''}
+              ${notes ? `<p><strong>Notes:</strong> ${escapeHtml(notes)}</p>` : ''}
+              <p><strong>Regards,<br/>GSPL Team</strong></p>
+            </div>
+          `,
+        };
+      }
+
+      if (type === 'project') {
+        return {
+          subject: `New Project Assigned — ${title || 'GSPL Project'}`,
+          html: `
+            <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+              <p>Hi <strong>${safeName}</strong>,</p>
+              <p>A new project has been published and assigned to your team by <strong>${escapeHtml(actorName)}</strong>:</p>
+              <ul>
+                <li><strong>Project:</strong> ${escapeHtml(title)}</li>
+                ${program ? `<li><strong>Program:</strong> ${escapeHtml(program)}</li>` : ''}
+                ${priority ? `<li><strong>Priority:</strong> ${escapeHtml(priority)}</li>` : ''}
+                ${deadline ? `<li><strong>Target Deadline:</strong> ${escapeHtml(deadline)}</li>` : ''}
+              </ul>
+              ${description ? `<p><strong>Details:</strong> ${escapeHtml(description)}</p>` : ''}
+              <p><a href="${escapeHtml(loginUrl)}">Open GSPL Portal</a> to view requirements and tasks.</p>
+              <p><strong>Regards,<br/>GSPL Team</strong></p>
+            </div>
+          `,
+        };
+      }
+
+      if (type === 'task') {
+        return {
+          subject: `New Task Assigned — ${title || 'GSPL Task'}`,
+          html: `
+            <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+              <p>Hi <strong>${safeName}</strong>,</p>
+              <p><strong>${escapeHtml(actorName)}</strong> assigned a new task to you:</p>
+              <ul>
+                <li><strong>Task:</strong> ${escapeHtml(title)}</li>
+                ${program ? `<li><strong>Project:</strong> ${escapeHtml(program)}</li>` : ''}
+                ${priority ? `<li><strong>Priority:</strong> ${escapeHtml(priority)}</li>` : ''}
+                ${deadline ? `<li><strong>Due Date:</strong> ${escapeHtml(deadline)}</li>` : ''}
+              </ul>
+              ${description ? `<p><strong>Description:</strong> ${escapeHtml(description)}</p>` : ''}
+              <p><a href="${escapeHtml(loginUrl)}">Open GSPL Portal</a> to update progress or submit deliverables.</p>
+              <p><strong>Regards,<br/>GSPL Team</strong></p>
+            </div>
+          `,
+        };
+      }
+
+      if (type === 'document') {
+        return {
+          subject: `Official ${docType || 'Document'} Issued — GSPL`,
+          html: `
+            <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+              <p>Hi <strong>${safeName}</strong>,</p>
+              <p>Your official <strong>${escapeHtml(docType || 'Document')}</strong>${role ? ` for <strong>${escapeHtml(role)}</strong>` : ''} has been signed and issued to your GSPL Portal.</p>
+              ${verificationCode ? `<p><strong>Verification ID:</strong> <code>${escapeHtml(verificationCode)}</code></p>` : ''}
+              <p>Sign in at <a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a> and open the <strong>Documents</strong> tab to view and download your PDF.</p>
+              <p><strong>Regards,<br/>Gurudipak Salvi Pvt. Ltd. (GSPL)</strong></p>
+            </div>
+          `,
+        };
+      }
+
+      return {
+        subject: title || 'Congratulations — Your GSPL Portal Access Is Approved',
+        html: `
+          <div style="font-family: sans-serif; color: #2d3436; line-height: 1.6;">
+            <p>Hi <strong>${safeName}</strong>,</p>
+            <p>Your application has cleared Dual Approval${role ? ` for <strong>${escapeHtml(role)}</strong>` : ''}.</p>
+            ${internId ? `<p><strong>Employee ID:</strong> <code>${escapeHtml(internId)}</code></p>` : ''}
+            <p>Sign in at <a href="${escapeHtml(loginUrl)}">${escapeHtml(loginUrl)}</a> using your email or Employee ID.</p>
+            <p><strong>Regards,<br/>GSPL Team</strong></p>
+          </div>
+        `,
+      };
+    };
+
+    const results = await Promise.all(
+      validRecipients.map(async (r) => {
+        const msg = buildContent(r.name);
+        return deliverEmail({ to: r.email, subject: msg.subject, html: msg.html });
+      })
+    );
+
+    const deliveredCount = results.filter((r) => r.delivered).length;
+    const firstErr = results.find((r) => !r.delivered && r.error)?.error || '';
+    return res.status(200).json({
+      ok: true,
+      deliveredCount,
+      total: validRecipients.length,
+      error: firstErr,
+    });
+  } catch (error) {
+    console.error('Error in /api/portal/notify:', error);
+    return res.status(500).json({ ok: false, deliveredCount: 0, total: 0, error: error.message });
   }
 });
 

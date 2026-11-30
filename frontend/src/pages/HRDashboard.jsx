@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
+import { sendPortalNotification, sendDirectEmail } from '../utils/portalMail';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
 const STATUS_COLORS = {
@@ -131,7 +132,7 @@ const HRDashboard = () => {
     }));
   };
 
-  const scheduleInterview = (e) => {
+  const scheduleInterview = async (e) => {
     e.preventDefault();
     if (isBlank(meetForm.title) || isBlank(meetForm.scheduledAt)) {
       toast.error('Interview title and date/time are required.');
@@ -155,9 +156,25 @@ const HRDashboard = () => {
       action: `Scheduled interview “${meetForm.title}”`,
       target: meetForm.attendeeName || meetForm.attendeeEmail,
     });
+    let mailRes = { deliveredCount: 0 };
+    if (meetForm.attendeeEmail) {
+      mailRes = await sendPortalNotification({
+        type: 'interview',
+        recipients: [{ name: meetForm.attendeeName || 'Candidate', email: meetForm.attendeeEmail }],
+        title: meetForm.title,
+        scheduledAt: meetForm.scheduledAt,
+        link: meetForm.link,
+        notes: meetForm.notes,
+        actorName: session.name || 'HR Manager',
+      });
+    }
     setMeetForm({ title: '', attendeeName: '', attendeeEmail: '', scheduledAt: '', link: '', notes: '' });
     setMeetModal(false);
-    toast.success('Interview scheduled.');
+    toast.success(
+      mailRes.deliveredCount > 0
+        ? 'Interview scheduled & invite emailed with Meet link.'
+        : 'Interview scheduled.'
+    );
   };
 
   const toggleLeaveStatus = (leaveId, status) => {
@@ -174,11 +191,7 @@ const HRDashboard = () => {
       toast.error('Recipient, subject, and message body are required.');
       return;
     }
-    try {
-      await axios.post(`${API}/api/sendMail`, mailForm, { timeout: 2500 });
-    } catch {
-      // Offline / frontend preview fallback stores in Sent folder.
-    }
+    const mailRes = await sendDirectEmail(mailForm);
     updateStore((prev) => ({
       ...prev,
       emails: [
@@ -189,7 +202,7 @@ const HRDashboard = () => {
           subject: mailForm.subject,
           body: mailForm.body,
           sentAt: new Date().toISOString(),
-          provider: 'Gmail OAuth Sync',
+          provider: mailRes.delivered ? `Gmail (${mailRes.via || 'SMTP'})` : 'Portal Sent Log',
         },
         ...prev.emails,
       ],
@@ -203,7 +216,11 @@ const HRDashboard = () => {
     });
     setMailForm({ to: '', subject: '', body: '' });
     setMailFolder('sent');
-    toast.success('Email dispatched via Gmail integration.');
+    if (mailRes.delivered) {
+      toast.success('Email delivered via Gmail.');
+    } else {
+      toast.info(`Saved to Sent log${mailRes.error ? ` (delivery note: ${mailRes.error})` : '.'}`);
+    }
   };
 
   const exportProgressCSV = () => {

@@ -132,6 +132,7 @@ const EmployeeAccessPanel = ({
     ].join('\n');
 
     let delivered = false;
+    let deliveryError = '';
     try {
       const res = await axios.post(
         `${API}/api/portal/send-credentials`,
@@ -144,11 +145,13 @@ const EmployeeAccessPanel = ({
           portalRole: pRole,
           loginUrl,
         },
-        { timeout: 5000 }
+        { timeout: 15000 }
       );
       delivered = !!res.data?.delivered;
-    } catch {
+      if (!delivered) deliveryError = res.data?.message || '';
+    } catch (err) {
       delivered = false;
+      deliveryError = err.response?.data?.error || err.message || '';
     }
 
     const nowIso = new Date().toISOString();
@@ -181,6 +184,7 @@ const EmployeeAccessPanel = ({
       portalRole: pRole,
       loginUrl,
       delivered,
+      deliveryError,
     });
 
     addAuditLog({
