@@ -18,8 +18,14 @@ const RESERVED_EMPLOYEE_IDS = [
 ];
 
 function generatePassword() {
-  const digits = Math.floor(1000 + Math.random() * 9000);
-  return `GSPL@${digits}`;
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789@#$!';
+  const arr = new Uint32Array(10);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < arr.length; i++) arr[i] = Math.floor(Math.random() * 1e9);
+  }
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
 }
 
 function getTakenEmployeeIds(store) {
@@ -77,7 +83,6 @@ const EmployeeAccessPanel = ({
 
   const [modalOpen, setModalOpen] = useState(false);
   const [sending, setSending] = useState(false);
-  const [revealedIds, setRevealedIds] = useState({});
   const [lastCredentials, setLastCredentials] = useState(null);
   const [customRole, setCustomRole] = useState('');
 
@@ -89,8 +94,6 @@ const EmployeeAccessPanel = ({
     role: defaultRoleTitle,
     portalRole: 'employee',
     teamId: '',
-    internId: '',
-    password: generatePassword(),
     sendEmail: true,
   });
 
@@ -103,8 +106,6 @@ const EmployeeAccessPanel = ({
       role: roles[0]?.title || 'Full Stack Developer',
       portalRole: 'employee',
       teamId: teams[0]?._id || '',
-      internId: getNextEmployeeId(store),
-      password: generatePassword(),
       sendEmail: true,
     });
     setModalOpen(true);
@@ -179,7 +180,6 @@ const EmployeeAccessPanel = ({
       name: emp.name,
       email: emp.email,
       internId: emp.internId,
-      password: pwd,
       role: emp.role,
       portalRole: pRole,
       loginUrl,
@@ -202,8 +202,8 @@ const EmployeeAccessPanel = ({
   const handleAddEmployee = async (e) => {
     e.preventDefault();
     const finalRole = form.role === '__custom__' ? customRole.trim() : form.role.trim();
-    if (isBlank(form.name) || isBlank(form.email) || isBlank(finalRole) || isBlank(form.password)) {
-      toast.error('Name, Email, Working Role, and Password are required.');
+    if (isBlank(form.name) || isBlank(form.email) || isBlank(finalRole)) {
+      toast.error('Name, Email, and Working Role are required.');
       return;
     }
     const emailClean = form.email.trim().toLowerCase();
@@ -213,12 +213,8 @@ const EmployeeAccessPanel = ({
       return;
     }
 
-    const empId = (form.internId.trim() || getNextEmployeeId(store)).toUpperCase();
-    const takenIds = getTakenEmployeeIds(store);
-    if (takenIds.has(empId)) {
-      toast.error(`Employee Code ${empId} is already taken. Next available: ${getNextEmployeeId(store)}.`);
-      return;
-    }
+    const empId = getNextEmployeeId(store);
+    const randomPassword = generatePassword();
 
     setSending(true);
     const pRole = form.portalRole;
@@ -239,7 +235,7 @@ const EmployeeAccessPanel = ({
       internId: empId,
       isTeamLeader: pRole === 'team-leader',
       isSuperAdmin: pRole === 'super-admin',
-      password: form.password.trim(),
+      password: randomPassword,
       credentialsSentAt: '',
     };
 
@@ -302,7 +298,6 @@ const EmployeeAccessPanel = ({
         name: newEmployee.name,
         email: newEmployee.email,
         internId: empId,
-        password: newEmployee.password,
         role: finalRole,
         portalRole: pRole,
         loginUrl: `${window.location.origin}/login`,
@@ -356,14 +351,6 @@ const EmployeeAccessPanel = ({
     toast.success(`Updated ${staff.name}'s portal access to ${nextPortalRole}.`);
   };
 
-  const copyCredentials = (cred) => {
-    const text = `GSPL Portal Login\nName: ${cred.name}\nURL: ${cred.loginUrl}\nEmail: ${cred.email}\nEmployee ID: ${cred.internId}\nPassword: ${cred.password}\nWorking Role: ${cred.role}\nPortal Access: ${cred.portalRole}`;
-    navigator.clipboard?.writeText(text).then(
-      () => toast.success('Credentials copied to clipboard.'),
-      () => toast.info('Select and copy the credentials shown above.')
-    );
-  };
-
   const q = searchQuery.trim().toLowerCase();
   const filteredStaff = approvedStaff.filter((s) =>
     !q ||
@@ -385,22 +372,14 @@ const EmployeeAccessPanel = ({
         <section className="panel" style={{ borderLeft: '4px solid #2f9e5b' }}>
           <div className="panel-head">
             <div>
-              <h3>Login Credentials Ready — {lastCredentials.name}</h3>
+              <h3>Employee Account Created — {lastCredentials.name}</h3>
               <p className="muted small">
                 {lastCredentials.delivered
-                  ? `Email sent to ${lastCredentials.email}.`
-                  : `Saved to portal & Mail Sent log for ${lastCredentials.email}. Share these credentials with the employee:`}
+                  ? `Login credentials (Employee ID & random password) were emailed to ${lastCredentials.email}.`
+                  : `Account saved for ${lastCredentials.email}. Credentials were logged for email delivery${lastCredentials.deliveryError ? ` (${lastCredentials.deliveryError})` : ''}.`}
               </p>
             </div>
             <div className="row-actions">
-              <button
-                type="button"
-                className="btn-mini approve"
-                onClick={() => copyCredentials(lastCredentials)}
-              >
-                <span className="material-symbols-outlined">content_copy</span>
-                Copy Credentials
-              </button>
               <button
                 type="button"
                 className="btn-mini"
@@ -413,7 +392,6 @@ const EmployeeAccessPanel = ({
           <div className="member-chips">
             <span className="member-chip">Email: {lastCredentials.email}</span>
             <span className="member-chip">ID: {lastCredentials.internId}</span>
-            <span className="member-chip is-leader">Password: {lastCredentials.password}</span>
             <span className="member-chip">Role: {lastCredentials.role}</span>
             <span className="member-chip">Portal: {lastCredentials.portalRole}</span>
           </div>
@@ -448,8 +426,7 @@ const EmployeeAccessPanel = ({
             <tbody>
               {filteredStaff.map((s) => {
                 const pRole = resolvePortalRole(s);
-                const pwdShown = !!revealedIds[s._id];
-                const effectivePwd = s.password || (pRole === 'team-leader' ? 'tl123' : pRole === 'super-admin' ? 'admin123' : pRole === 'hr' ? 'hr123' : pRole === 'it' ? 'it123' : 'emp123');
+                const effectivePwd = s.password || generatePassword();
                 return (
                   <tr key={s._id}>
                     <td>
@@ -487,28 +464,12 @@ const EmployeeAccessPanel = ({
                       )}
                     </td>
                     <td>
-                      <div className="doc-slot-cell">
-                        <div className="doc-slot-meta">
-                          <span
-                            className="status-pill"
-                            style={{ background: s.credentialsSentAt ? '#2f9e5b' : '#b5852f' }}
-                          >
-                            {s.credentialsSentAt ? 'Credentials Sent' : 'Default Access'}
-                          </span>
-                          <button
-                            type="button"
-                            className="btn-mini"
-                            onClick={() =>
-                              setRevealedIds((prev) => ({ ...prev, [s._id]: !prev[s._id] }))
-                            }
-                          >
-                            <span className="material-symbols-outlined">
-                              {pwdShown ? 'visibility_off' : 'visibility'}
-                            </span>
-                            {pwdShown ? effectivePwd : 'Show Password'}
-                          </button>
-                        </div>
-                      </div>
+                      <span
+                        className="status-pill"
+                        style={{ background: s.credentialsSentAt ? '#2f9e5b' : '#b5852f' }}
+                      >
+                        {s.credentialsSentAt ? 'Credentials Sent' : 'Default Access'}
+                      </span>
                     </td>
                     <td>
                       <div className="row-actions">
@@ -637,43 +598,8 @@ const EmployeeAccessPanel = ({
                 </div>
               )}
 
-              <div className="form-row">
-                <div className="form-field">
-                  <label htmlFor="emp-code">Employee Code (auto-suggested)</label>
-                  <div className="meet-row">
-                    <input
-                      id="emp-code"
-                      value={form.internId}
-                      onChange={(e) => setForm({ ...form, internId: e.target.value.toUpperCase() })}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      onClick={() => setForm((prev) => ({ ...prev, internId: getNextEmployeeId(store) }))}
-                    >
-                      Auto
-                    </button>
-                  </div>
-                </div>
-                <div className="form-field">
-                  <label htmlFor="emp-pass">Login Password <span className="req">*</span></label>
-                  <div className="meet-row">
-                    <input
-                      id="emp-pass"
-                      value={form.password}
-                      onChange={(e) => setForm({ ...form, password: e.target.value })}
-                      required
-                    />
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      onClick={() => setForm((prev) => ({ ...prev, password: generatePassword() }))}
-                    >
-                      Generate
-                    </button>
-                  </div>
-                </div>
+              <div className="req-box" style={{ marginTop: 0 }}>
+                Employee ID and a random temporary password will be generated automatically and cannot be viewed or edited here.
               </div>
 
               <label className="checkbox-row">
