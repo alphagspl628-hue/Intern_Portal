@@ -1099,6 +1099,108 @@
   color: #a59896;
 }
 
+/* ===================== Work Reports Calendar ===================== */
+.wr-calendar-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.wr-calendar-month {
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: #2d3436;
+}
+.wr-calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.wr-calendar-weekday {
+  text-align: center;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9a8f8e;
+  padding: 4px 0;
+}
+.wr-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+}
+.wr-cal-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 4px 2px;
+  border-radius: 10px;
+  border: 1px solid #f0eceb;
+  background: #fbfaf8;
+  color: #2d3436;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+.wr-cal-day:hover {
+  border-color: var(--gspl);
+  background: #fdf6f6;
+}
+.wr-cal-day.is-outside {
+  opacity: 0.35;
+  background: transparent;
+}
+.wr-cal-day.is-today {
+  border-color: #2f6fb5;
+}
+.wr-cal-day.is-selected {
+  background: var(--gspl);
+  color: #fff;
+  border-color: var(--gspl);
+  box-shadow: 0 6px 14px rgba(174, 47, 52, 0.25);
+}
+.wr-cal-badge {
+  margin-top: 2px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 999px;
+  background: #e7f6ec;
+  color: #1e6e3c;
+}
+.wr-cal-badge.has-pending {
+  background: #e8f1fb;
+  color: #235aa0;
+}
+.wr-cal-day.is-selected .wr-cal-badge {
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+}
+.wr-cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  font-size: 0.74rem;
+  color: #7a6f6e;
+}
+.wr-cal-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  margin-right: 4px;
+}
+
 @media print {
   @page {
     size: A4 portrait;
