@@ -375,24 +375,6 @@ const SuperAdminDashboard = () => {
     toast.success(nextTL ? `${app.name} promoted to Team Leader.` : `${app.name} set to Employee.`);
   };
 
-  const toggleSuperAdminStatus = (app) => {
-    const nextSA = !app.isSuperAdmin;
-    updateStore((prev) => ({
-      ...prev,
-      applications: prev.applications.map((a) =>
-        a._id === app._id ? { ...a, isSuperAdmin: nextSA } : a
-      ),
-    }));
-    addAuditLog({
-      actor: session.name || 'Super Admin',
-      role: 'super-admin',
-      module: 'Team Leaders',
-      action: nextSA ? 'Granted Super Admin tag' : 'Removed Super Admin tag',
-      target: `${app.name} (${app.internId})`,
-    });
-    toast.success(nextSA ? `${app.name} tagged as Super Admin.` : `Super Admin tag removed from ${app.name}.`);
-  };
-
   const createTeam = (e) => {
     e.preventDefault();
     if (isBlank(teamForm.name)) {
@@ -1316,13 +1298,6 @@ const SuperAdminDashboard = () => {
                       )}
                     </div>
                     <div className="row-actions">
-                      <button
-                        type="button"
-                        className={`btn-mini ${s.isSuperAdmin ? 'danger' : ''}`}
-                        onClick={() => toggleSuperAdminStatus(s)}
-                      >
-                        {s.isSuperAdmin ? 'Remove Super Admin' : 'Super Admin'}
-                      </button>
                       <button
                         type="button"
                         className={`btn-mini ${s.isTeamLeader ? 'danger' : 'approve'}`}
