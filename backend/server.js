@@ -1213,12 +1213,16 @@ app.post('/api/portal/login', async (req, res) => {
       });
     }
 
-    // Fallback to PocketBase approved applications by email or internId
+    // Fallback to PocketBase approved applications by email or internId (case-insensitive)
     let appRecord = null;
     try {
       const pb = await getPb();
       const matches = await pb.collection('applications').getFullList({
-        filter: pb.filter('(email = {:v} || internId = {:v}) && status = "approved"', { v: rawId }),
+        filter: pb.filter('(email = {:e} || internId = {:i} || internId = {:raw}) && status = "approved"', {
+          e: rawId.toLowerCase(),
+          i: rawId.toUpperCase(),
+          raw: rawId,
+        }),
       });
       appRecord = matches[0] || null;
     } catch (pbErr) {
@@ -1275,9 +1279,10 @@ app.post('/api/portal/change-password', async (req, res) => {
 
     const pb = await getPb();
     const matches = await pb.collection('applications').getFullList({
-      filter: pb.filter('(email = {:e} || internId = {:i}) && status = "approved"', {
+      filter: pb.filter('(email = {:e} || internId = {:i} || internId = {:raw}) && status = "approved"', {
         e: rawId.toLowerCase(),
-        i: rawId,
+        i: rawId.toUpperCase(),
+        raw: rawId,
       }),
     });
     const appRecord = matches[0] || null;
@@ -1294,6 +1299,57 @@ app.post('/api/portal/change-password', async (req, res) => {
   } catch (error) {
     console.error('Change password error:', error);
     return res.status(500).json({ error: 'Server error changing password.' });
+  }
+});
+
+// Sync employee credentials & portalRole from Admin browser into PocketBase
+app.post('/api/portal/sync-credentials', async (req, res) => {
+  try {
+    const accounts = Array.isArray(req.body?.accounts) ? req.body.accounts : [];
+    if (accounts.length === 0) {
+      return res.status(200).json({ ok: true, synced: 0 });
+    }
+    const pb = await getPb();
+    let synced = 0;
+    for (const acc of accounts) {
+      if (!acc || (!acc.internId && !acc.email) || !acc.password) continue;
+      const cleanEmail = String(acc.email || '').trim().toLowerCase();
+      const cleanId = String(acc.internId || '').trim().toUpperCase();
+      try {
+        const matches = await pb.collection('applications').getFullList({
+          filter: pb.filter('email = {:e} || internId = {:i}', { e: cleanEmail, i: cleanId }),
+        });
+        if (matches.length > 0) {
+          const existing = matches[0];
+          if (!existing.password || !existing.portalRole) {
+            await pb.collection('applications').update(existing.id, {
+              password: existing.password || acc.password,
+              portalRole: existing.portalRole || acc.portalRole || (existing.isTeamLeader ? 'team-leader' : 'employee'),
+              isTeamLeader: (acc.portalRole || existing.portalRole) === 'team-leader' || !!existing.isTeamLeader,
+            });
+            synced++;
+          }
+        } else if (acc.name && cleanEmail && cleanId) {
+          await pb.collection('applications').create({
+            name: String(acc.name).trim(),
+            email: cleanEmail,
+            internId: cleanId,
+            role: acc.role || 'Full Stack Developer',
+            portalRole: acc.portalRole || 'employee',
+            password: acc.password,
+            status: 'approved',
+            isTeamLeader: acc.portalRole === 'team-leader',
+          });
+          synced++;
+        }
+      } catch (itemErr) {
+        console.warn('Sync item warning:', itemErr?.message || itemErr);
+      }
+    }
+    return res.status(200).json({ ok: true, synced });
+  } catch (error) {
+    console.error('Error syncing credentials:', error);
+    return res.status(500).json({ ok: false, error: 'Failed to sync credentials.' });
   }
 });
 

@@ -10,6 +10,29 @@ const POCKETBASE_URL = process.env.POCKETBASE_URL || 'http://127.0.0.1:8090';
 const PB_ADMIN_EMAIL = process.env.PB_ADMIN_EMAIL;
 const PB_ADMIN_PASSWORD = process.env.PB_ADMIN_PASSWORD;
 
+// Ensure `applications` collection has `password` and `portalRole` text fields
+async function ensureApplicationsAuthSchema(client) {
+  try {
+    const col = await client.collections.getOne('applications');
+    const fields = Array.isArray(col.fields) ? [...col.fields] : [];
+    const names = fields.map((f) => f.name);
+    let changed = false;
+    if (!names.includes('password')) {
+      fields.push({ name: 'password', type: 'text', required: false, presentable: false, hidden: false, system: false });
+      changed = true;
+    }
+    if (!names.includes('portalRole')) {
+      fields.push({ name: 'portalRole', type: 'text', required: false, presentable: false, hidden: false, system: false });
+      changed = true;
+    }
+    if (changed) {
+      await client.collections.update(col.id, { fields });
+    }
+  } catch (err) {
+    console.warn('Could not verify applications auth schema:', err?.message || err);
+  }
+}
+
 // Initialise + authenticate the shared client. Call once at server startup.
 async function initPb() {
   if (pb) return pb;
@@ -19,6 +42,7 @@ async function initPb() {
   // auto-cancellation would abort overlapping calls, so disable it.
   pb.autoCancellation(false);
   await pb.collection('_superusers').authWithPassword(PB_ADMIN_EMAIL, PB_ADMIN_PASSWORD);
+  await ensureApplicationsAuthSchema(pb);
   return pb;
 }
 

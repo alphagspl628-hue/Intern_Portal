@@ -112,6 +112,7 @@ export function usePortalStore() {
         axios.get(`${API}/api/roles`, { timeout: 2500 }),
         axios.get(`${API}/api/work-reports`, { timeout: 2500 }),
       ]);
+      let pendingSyncAccounts = [];
       updateStore((prev) => {
         const next = { ...prev };
         if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data) && appsRes.value.data.length > 0) {
@@ -119,12 +120,38 @@ export function usePortalStore() {
           const apiEmails = new Set(appsRes.value.data.map((a) => (a.email || '').toLowerCase().trim()));
           const apiInternIds = new Set(appsRes.value.data.map((a) => (a.internId || '').toUpperCase().trim()));
 
-          const existingById = new Map(prev.applications.map((a) => [a._id, a]));
+          const findLocal = (apiApp) => {
+            const apiEmail = (apiApp.email || '').toLowerCase().trim();
+            const apiIntern = (apiApp.internId || '').toUpperCase().trim();
+            return (
+              prev.applications.find(
+                (a) =>
+                  a._id === apiApp._id ||
+                  (apiIntern && a.internId && a.internId.toUpperCase().trim() === apiIntern) ||
+                  (apiEmail && a.email && a.email.toLowerCase().trim() === apiEmail)
+              ) || {}
+            );
+          };
+
           const merged = appsRes.value.data.map((apiApp) => {
-            const local = existingById.get(apiApp._id) || {};
+            const local = findLocal(apiApp);
+            const resolvedPassword = apiApp.password || local.password || '';
+            const resolvedPortalRole = apiApp.portalRole || local.portalRole || '';
+            if (local.password && (!apiApp.password || !apiApp.portalRole)) {
+              pendingSyncAccounts.push({
+                name: apiApp.name || local.name,
+                email: apiApp.email || local.email,
+                internId: apiApp.internId || local.internId,
+                role: apiApp.role || local.role,
+                portalRole: resolvedPortalRole || (apiApp.isTeamLeader ? 'team-leader' : 'employee'),
+                password: local.password,
+              });
+            }
             return {
               ...local,
               ...apiApp,
+              password: resolvedPassword,
+              portalRole: resolvedPortalRole,
               hrApproval: local.hrApproval || (apiApp.status === 'approved' ? 'approved' : 'pending'),
               adminApproval: local.adminApproval || (apiApp.status === 'approved' ? 'approved' : 'pending'),
             };
@@ -137,6 +164,21 @@ export function usePortalStore() {
             const internIdMatch = a.internId && apiInternIds.has(a.internId.toUpperCase().trim());
             return !idMatch && !emailMatch && !internIdMatch;
           });
+
+          if (localOnly.length > 0) {
+            localOnly.forEach((a) => {
+              if (a.password && (a.internId || a.email)) {
+                pendingSyncAccounts.push({
+                  name: a.name,
+                  email: a.email,
+                  internId: a.internId,
+                  role: a.role,
+                  portalRole: a.portalRole || (a.isTeamLeader ? 'team-leader' : 'employee'),
+                  password: a.password,
+                });
+              }
+            });
+          }
 
           next.applications = [...merged, ...localOnly];
         }
@@ -160,6 +202,9 @@ export function usePortalStore() {
         }
         return next;
       });
+      if (pendingSyncAccounts.length > 0) {
+        axios.post(`${API}/api/portal/sync-credentials`, { accounts: pendingSyncAccounts }, { timeout: 6000 }).catch(() => {});
+      }
     } catch {
       // Offline / frontend-only mode keeps using persistent local store.
     }
