@@ -5,23 +5,12 @@
 export const RESERVED_PORTAL_IDS = [
   'EMP-2026-0001', // Super Admin (Vikramaditya Rao)
   'EMP-2026-0002', // HR Manager (Neha Kapoor)
-  'EMP-2026-0003', // Team Leader (Aarav Sharma)
-  'EMP-2026-0004', // Employee (Priya Nair)
   'EMP-2026-0005', // IT Admin (Siddharth Menon)
-  'EMP-2026-0006', // Employee (Rohan Kulkarni)
-  'EMP-2026-0007', // Team Leader (Meera Iyer)
 ];
 
-export const HISTORICAL_BACKEND_IDS = [
-  'GSPL-INT-2026-0001',
-  'GSPL-INT-2026-0002',
-  'GSPL-INT-2026-0003',
-  'GSPL-INT-2026-0004',
-  'GSPL-INT-2026-0005',
-  'TL-GSPL-INT-2026-0001',
-];
+export const HISTORICAL_BACKEND_IDS = [];
 
-const LOCAL_STORAGE_ALLOCATED_KEY = 'gspl_allocated_emp_ids';
+const LOCAL_STORAGE_ALLOCATED_KEY = 'gspl_allocated_emp_ids_live_v1';
 
 /**
  * Extracts sequence number from any employee ID string.
@@ -107,8 +96,8 @@ export function getNextEmployeeId(store, extraIds = []) {
   const year = new Date().getFullYear();
   const taken = getAllTakenEmployeeIds(store, extraIds);
 
-  // Core portal accounts (1..7) are permanently reserved
-  const usedNums = new Set([1, 2, 3, 4, 5, 6, 7]);
+  // System portal accounts (Super Admin: 1, HR: 2, IT: 5) are permanently reserved
+  const usedNums = new Set([1, 2, 5]);
 
   taken.forEach((id) => {
     const num = extractSequenceNumber(id);
@@ -117,9 +106,8 @@ export function getNextEmployeeId(store, extraIds = []) {
     }
   });
 
-  // Monotonically increase beyond the highest existing number
-  const highestUsed = Math.max(...usedNums);
-  let nextNum = highestUsed + 1;
+  // Allocate the lowest unused sequence number not colliding with any existing/reserved ID
+  let nextNum = 1;
 
   while (
     usedNums.has(nextNum) ||

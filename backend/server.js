@@ -221,12 +221,12 @@ async function addInternToProject(pb, projectId, internId) {
   }
 }
 
-// Generate the next employee/intern ID for the current year, e.g. EMP-2026-0008.
-// Scans across all applications, teams, and core seeded accounts (1..7) so no collision occurs.
+// Generate the next employee/intern ID for the current year, e.g. EMP-2026-0003.
+// Scans across all applications and reserves system accounts (1: Super Admin, 2: HR, 5: IT).
 async function generateInternId(pb) {
   const year = new Date().getFullYear();
   const prefix = `EMP-${year}-`;
-  const usedNums = new Set([1, 2, 3, 4, 5, 6, 7]); // Seeded portal accounts 1..7 are reserved
+  const usedNums = new Set([1, 2, 5]);
   try {
     const existing = await pb.collection('applications').getFullList();
     existing.forEach((a) => {
@@ -240,8 +240,7 @@ async function generateInternId(pb) {
   } catch (err) {
     console.warn('Could not list applications for ID generation, using defaults:', err.message);
   }
-  const highest = Math.max(...usedNums);
-  let nextNum = highest + 1;
+  let nextNum = 1;
   while (usedNums.has(nextNum)) nextNum++;
   return `${prefix}${String(nextNum).padStart(4, '0')}`;
 }
@@ -1184,11 +1183,7 @@ const PORTAL_PASSWORDS = {
 const PORTAL_ACCOUNTS = [
   { id: 'EMP-2026-0001', email: 'superadmin@gspl.in', name: 'Vikramaditya Rao', role: 'super-admin', aliases: ['admin', 'superadmin', 'admin@gspl.in'] },
   { id: 'EMP-2026-0002', email: 'hr@gspl.in', name: 'Neha Kapoor', role: 'hr', aliases: ['hr'] },
-  { id: 'EMP-2026-0003', email: 'aarav@gspl.in', name: 'Aarav Sharma', role: 'team-leader', aliases: ['tl', 'teamleader@gspl.in'] },
-  { id: 'EMP-2026-0004', email: 'priya@gspl.in', name: 'Priya Nair', role: 'employee', aliases: [] },
   { id: 'EMP-2026-0005', email: 'it@gspl.in', name: 'Siddharth Menon', role: 'it', aliases: ['it', 'it-ops@gspl.in'] },
-  { id: 'EMP-2026-0006', email: 'rohan@gspl.in', name: 'Rohan Kulkarni', role: 'employee', aliases: [] },
-  { id: 'EMP-2026-0007', email: 'meera@gspl.in', name: 'Meera Iyer', role: 'team-leader', aliases: [] },
 ];
 
 // Unified portal login — supports Employee Code or Work Email ID + Password

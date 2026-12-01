@@ -84,30 +84,6 @@ const Login = () => {
       };
     }
 
-    if (
-      val === 'tl' ||
-      val === 'emp-2026-0003' ||
-      val === 'aarav@gspl.in' ||
-      val === 'teamleader@gspl.in' ||
-      val.startsWith('tl-')
-    ) {
-      return {
-        role: 'team-leader',
-        name: 'Aarav Sharma',
-        email: val.includes('@') ? val : 'aarav@gspl.in',
-        id: val.startsWith('tl-') ? rawId.trim().toUpperCase() : 'EMP-2026-0003',
-      };
-    }
-
-    if (val === 'emp-2026-0007' || val === 'meera@gspl.in') {
-      return {
-        role: 'team-leader',
-        name: 'Meera Iyer',
-        email: 'meera@gspl.in',
-        id: 'EMP-2026-0007',
-      };
-    }
-
     const staffMatch = (store.applications || []).find(
       (a) =>
         a.status === 'approved' &&
