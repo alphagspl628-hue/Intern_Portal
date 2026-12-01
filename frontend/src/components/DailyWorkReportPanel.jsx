@@ -14,7 +14,7 @@ const DailyWorkReportPanel = ({
 }) => {
   const toast = useToast();
   const today = new Date().toISOString().slice(0, 10);
-  const { projects = [], tasks = [], teams = [], workReports = [] } = store;
+  const { tasks = [], teams = [], workReports = [] } = store;
 
   const empId = employee?.internId || '';
   const empName = employee?.name || 'GSPL Employee';
@@ -30,18 +30,16 @@ const DailyWorkReportPanel = ({
   const [form, setForm] = useState({
     reportDate: today,
     workMode: 'Hybrid',
-    projectId: '',
     plannedHours: '8',
     todayPlan: '',
     yesterdayCompleted: '',
-    blockers: '',
   });
 
   const q = searchQuery.trim().toLowerCase();
   const visibleReports = myReports.filter(
     (r) =>
       !q ||
-      [r.reportDate, r.projectName, r.todayPlan, r.yesterdayCompleted, r.blockers, r.adminFeedback, r.status].some(
+      [r.reportDate, r.todayPlan, r.yesterdayCompleted, r.adminFeedback, r.status].some(
         (f) => String(f || '').toLowerCase().includes(q)
       )
   );
@@ -51,11 +49,9 @@ const DailyWorkReportPanel = ({
     setForm({
       reportDate: today,
       workMode: 'Hybrid',
-      projectId: '',
       plannedHours: '8',
       todayPlan: '',
       yesterdayCompleted: '',
-      blockers: '',
     });
   };
 
@@ -76,11 +72,9 @@ const DailyWorkReportPanel = ({
     setForm({
       reportDate: rep.reportDate || today,
       workMode: rep.workMode || 'Hybrid',
-      projectId: rep.projectId || '',
       plannedHours: String(rep.plannedHours || '8'),
       todayPlan: rep.todayPlan || '',
       yesterdayCompleted: rep.yesterdayCompleted || '',
-      blockers: rep.blockers || '',
     });
   };
 
@@ -91,8 +85,6 @@ const DailyWorkReportPanel = ({
       return;
     }
 
-    const selectedProject = projects.find((p) => p._id === form.projectId);
-    const projectName = selectedProject?.name || (form.projectId === 'general' ? 'General / Operations' : 'General');
     const hoursNum = Math.max(0.5, Math.min(24, Number(form.plannedHours) || 8));
     const nowIso = new Date().toISOString();
 
@@ -102,12 +94,9 @@ const DailyWorkReportPanel = ({
       const patch = {
         reportDate: form.reportDate || today,
         workMode: form.workMode,
-        projectId: form.projectId,
-        projectName,
         plannedHours: hoursNum,
         todayPlan: form.todayPlan.trim(),
         yesterdayCompleted: form.yesterdayCompleted.trim(),
-        blockers: form.blockers.trim(),
         submittedAt: nowIso,
       };
 
@@ -148,12 +137,9 @@ const DailyWorkReportPanel = ({
       teamName: myTeam?.name || 'General Staff',
       reportDate: form.reportDate || today,
       workMode: form.workMode,
-      projectId: form.projectId,
-      projectName,
       plannedHours: hoursNum,
       todayPlan: form.todayPlan.trim(),
       yesterdayCompleted: form.yesterdayCompleted.trim(),
-      blockers: form.blockers.trim(),
       status: 'Submitted',
       adminFeedback: '',
       reviewedBy: '',
@@ -214,7 +200,7 @@ const DailyWorkReportPanel = ({
         </div>
 
         <form className="form-stack" onSubmit={handleSubmit}>
-          <div className="form-row">
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 14 }}>
             <div className="form-field">
               <label htmlFor="wr-date">Report Date <span className="req">*</span></label>
               <input
@@ -235,22 +221,6 @@ const DailyWorkReportPanel = ({
                 <option value="On-Site">On-Site</option>
                 <option value="Hybrid">Hybrid</option>
                 <option value="Remote">Remote</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="form-row-wide">
-            <div className="form-field">
-              <label htmlFor="wr-project">Project / Focus Area</label>
-              <select
-                id="wr-project"
-                value={form.projectId}
-                onChange={(e) => setForm({ ...form, projectId: e.target.value })}
-              >
-                <option value="">General / Daily Operations</option>
-                {projects.map((p) => (
-                  <option key={p._id} value={p._id}>{p.name}</option>
-                ))}
               </select>
             </div>
             <div className="form-field">
@@ -315,16 +285,6 @@ const DailyWorkReportPanel = ({
             />
           </div>
 
-          <div className="form-field">
-            <label htmlFor="wr-blockers">Blockers / Support Needed from Admin (optional)</label>
-            <input
-              id="wr-blockers"
-              placeholder="e.g. Waiting for staging API credentials or design sign-off..."
-              value={form.blockers}
-              onChange={(e) => setForm({ ...form, blockers: e.target.value })}
-            />
-          </div>
-
           <button type="submit" disabled={submitting} style={{ marginTop: 4 }}>
             <span className="material-symbols-outlined">send</span>
             {submitting ? 'Sending...' : editingId ? 'Update Report' : 'Send Report to Admin'}
@@ -352,7 +312,7 @@ const DailyWorkReportPanel = ({
                   <div>
                     <strong>{r.reportDate}</strong>
                     <div className="muted small">
-                      {r.projectName || 'General'} · {r.workMode} · {r.plannedHours || 8}h planned
+                      {r.workMode} · {r.plannedHours || 8}h planned
                     </div>
                   </div>
                   <div className="row-actions">
@@ -378,12 +338,6 @@ const DailyWorkReportPanel = ({
                 {r.yesterdayCompleted && (
                   <div className="muted small" style={{ marginTop: 6 }}>
                     <strong>Completed Earlier:</strong> {r.yesterdayCompleted}
-                  </div>
-                )}
-
-                {r.blockers && (
-                  <div className="muted small" style={{ marginTop: 4, color: '#b53b2f', fontWeight: 600 }}>
-                    <strong>Blockers:</strong> {r.blockers}
                   </div>
                 )}
 

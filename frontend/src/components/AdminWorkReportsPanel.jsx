@@ -86,10 +86,8 @@ const AdminWorkReportsPanel = ({
         r.role,
         r.portalRole,
         r.teamName,
-        r.projectName,
         r.todayPlan,
         r.yesterdayCompleted,
-        r.blockers,
         r.adminFeedback,
         r.reportDate,
       ].some((f) => String(f || '').toLowerCase().includes(q))
@@ -192,7 +190,7 @@ const AdminWorkReportsPanel = ({
   const exportCSV = () => {
     const source = rightViewMode === 'date' ? dayReports : [...incomingReports, ...allReceivedReports];
     const header =
-      'Date,Employee Name,Employee ID,Role,Portal Access,Team,Project,Work Mode,Planned Hours,Today Plan,Completed Earlier,Blockers,Status,Admin Feedback\n';
+      'Date,Employee Name,Employee ID,Role,Portal Access,Team,Work Mode,Planned Hours,Today Plan,Completed Earlier,Status,Admin Feedback\n';
     const esc = (v) => `"${String(v || '').replace(/"/g, '""').replace(/\r?\n/g, ' | ')}"`;
     const rows = source.map((r) =>
       [
@@ -202,12 +200,10 @@ const AdminWorkReportsPanel = ({
         esc(r.role),
         esc(r.portalRole || 'employee'),
         esc(r.teamName),
-        esc(r.projectName),
         esc(r.workMode),
         r.plannedHours || 8,
         esc(r.todayPlan),
         esc(r.yesterdayCompleted),
-        esc(r.blockers),
         esc(r.status === 'Reviewed' ? 'Received' : 'Pending'),
         esc(r.adminFeedback),
       ].join(',')
@@ -238,7 +234,6 @@ const AdminWorkReportsPanel = ({
             </div>
           </div>
           <div className="row-actions">
-            {rep.projectName && <span className="member-chip">{rep.projectName}</span>}
             <span
               className="status-pill"
               style={{ background: isReceived ? '#2f9e5b' : '#2f6fb5' }}
@@ -256,20 +251,6 @@ const AdminWorkReportsPanel = ({
         {rep.yesterdayCompleted && (
           <div className="muted small" style={{ marginTop: 8 }}>
             <strong>Completed Earlier:</strong> {rep.yesterdayCompleted}
-          </div>
-        )}
-
-        {rep.blockers && (
-          <div
-            className="req-box"
-            style={{
-              marginTop: 8,
-              borderColor: '#f2c4bf',
-              background: '#fdf4f3',
-              color: '#9b2c23',
-            }}
-          >
-            <strong>Blocker / Support Needed:</strong> {rep.blockers}
           </div>
         )}
 
