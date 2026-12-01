@@ -115,7 +115,7 @@ export function usePortalStore() {
       let pendingSyncAccounts = [];
       updateStore((prev) => {
         const next = { ...prev };
-        if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data) && appsRes.value.data.length > 0) {
+        if (appsRes.status === 'fulfilled' && Array.isArray(appsRes.value.data)) {
           const apiIds = new Set(appsRes.value.data.map((a) => a._id || a.id));
           const apiEmails = new Set(appsRes.value.data.map((a) => (a.email || '').toLowerCase().trim()));
           const apiInternIds = new Set(appsRes.value.data.map((a) => (a.internId || '').toUpperCase().trim()));
