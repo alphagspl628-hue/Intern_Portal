@@ -15,6 +15,7 @@ const INITIAL_STATE = {
   teams: [],
   projects: [],
   tasks: [],
+  submissions: [],
   meetings: [],
   attendance: [],
   leaveRequests: [],
@@ -51,7 +52,14 @@ function readStore() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return INITIAL_STATE;
     const parsed = JSON.parse(raw);
-    return { ...INITIAL_STATE, ...parsed };
+    const merged = { ...INITIAL_STATE, ...parsed };
+    // Ensure array keys are never undefined/null
+    for (const key of Object.keys(INITIAL_STATE)) {
+      if (Array.isArray(INITIAL_STATE[key]) && !Array.isArray(merged[key])) {
+        merged[key] = [];
+      }
+    }
+    return merged;
   } catch {
     return INITIAL_STATE;
   }
