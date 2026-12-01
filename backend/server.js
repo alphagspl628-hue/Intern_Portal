@@ -1256,6 +1256,47 @@ app.post('/api/portal/login', async (req, res) => {
   }
 });
 
+// Change password for logged-in employees (replaces temporary password)
+app.post('/api/portal/change-password', async (req, res) => {
+  try {
+    const rawId = String(req.body?.identifier || '').trim();
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!rawId || !currentPassword || !newPassword) {
+      return res.status(400).json({ error: 'Employee identifier, current password, and new password are required.' });
+    }
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+    }
+    if (newPassword === currentPassword) {
+      return res.status(400).json({ error: 'New password must be different from your current password.' });
+    }
+
+    const pb = await getPb();
+    const matches = await pb.collection('applications').getFullList({
+      filter: pb.filter('(email = {:e} || internId = {:i}) && status = "approved"', {
+        e: rawId.toLowerCase(),
+        i: rawId,
+      }),
+    });
+    const appRecord = matches[0] || null;
+    if (!appRecord) {
+      return res.status(404).json({ error: 'Employee account not found on backend.' });
+    }
+
+    if (!appRecord.password || currentPassword !== appRecord.password) {
+      return res.status(401).json({ error: 'Current password is incorrect.' });
+    }
+
+    await pb.collection('applications').update(appRecord.id, { password: newPassword });
+    return res.status(200).json({ ok: true, message: 'Password updated successfully.' });
+  } catch (error) {
+    console.error('Change password error:', error);
+    return res.status(500).json({ error: 'Server error changing password.' });
+  }
+});
+
 // Send portal login credentials to a newly onboarded employee
 app.post('/api/portal/send-credentials', async (req, res) => {
   try {

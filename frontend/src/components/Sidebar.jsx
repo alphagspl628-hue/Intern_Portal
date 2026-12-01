@@ -26,6 +26,7 @@ const Sidebar = ({
   menuOpen,
   setMenuOpen,
   onLogout,
+  onChangePassword,
   userName,
   userId,
 }) => {
@@ -84,6 +85,20 @@ const Sidebar = ({
             </span>
           </div>
         </div>
+        {onChangePassword && role !== 'super-admin' && (
+          <button
+            type="button"
+            className="side-logout"
+            onClick={() => {
+              onChangePassword();
+              setMenuOpen(false);
+            }}
+            style={{ marginBottom: 6 }}
+          >
+            <span className="material-symbols-outlined">key</span>
+            <span>Change Password</span>
+          </button>
+        )}
         <button type="button" className="side-logout" onClick={onLogout}>
           <span className="material-symbols-outlined">logout</span>
           <span>Log out</span>
