@@ -1,4 +1,6 @@
+import { useEffect } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
+import { API } from './config'
 import Login from './Login'
 import SuperAdminDashboard from './pages/SuperAdminDashboard'
 import HRDashboard from './pages/HRDashboard'
@@ -8,6 +10,16 @@ import ITDashboard from './pages/ITDashboard'
 import NotFound from './NotFound'
 
 function App() {
+  useEffect(() => {
+    const pingHealth = () => {
+      fetch(`${API}/api/health`, { method: 'GET', mode: 'cors' }).catch(() => {});
+    };
+    // Warm up Render immediately when the site opens, then keep it warm every 10 minutes
+    pingHealth();
+    const timer = setInterval(pingHealth, 10 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   return (
     <div className="app">
       <Routes>

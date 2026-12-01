@@ -29,8 +29,10 @@ const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'admin123';
 console.log("EMAIL_USER:", process.env.EMAIL_USER);
 console.log("EMAIL_PASS LENGTH:", process.env.EMAIL_PASS?.length);
 
-// Unified email delivery: tries direct Gmail SMTP (Nodemailer) first with a
-// short timeout, then falls back to the Vercel mail proxy over HTTPS.
+// Unified email delivery: when MAIL_SECRET_KEY is configured (e.g. on Render
+// where outbound SMTP ports are blocked/throttled), tries the fast Vercel mail
+// proxy first (~1s instead of waiting ~14s for SMTP timeouts), then falls back
+// to direct Gmail SMTP (Nodemailer).
 async function deliverEmail(options) {
   const to = String(options?.to || '').trim();
   const subject = String(options?.subject || '').trim();
@@ -38,6 +40,37 @@ async function deliverEmail(options) {
   const from = options?.from || process.env.EMAIL_FROM || process.env.EMAIL_USER;
   if (!to || !subject || !html) {
     return { delivered: false, via: '', error: 'Missing to, subject, or html.' };
+  }
+
+  let proxyError = '';
+  if (process.env.MAIL_SECRET_KEY) {
+    const proxyUrl = process.env.VERCEL_MAIL_URL || 'https://intern-portal-flame.vercel.app/api/sendMail';
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 10000);
+      const response = await fetch(proxyUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to,
+          subject,
+          html,
+          secret: process.env.MAIL_SECRET_KEY,
+        }),
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+      const text = await response.text();
+      let result = {};
+      try { result = JSON.parse(text); } catch { result = { error: text }; }
+      if (response.ok) {
+        return { delivered: true, via: 'vercel-proxy', info: result.info };
+      }
+      proxyError = result?.error || `HTTP ${response.status}`;
+      console.error('Vercel proxy mail error:', proxyError);
+    } catch (err) {
+      proxyError = err?.message || String(err);
+      console.error('sendMailProxy fetch error:', proxyError);
+    }
   }
 
   let smtpError = '';
@@ -63,9 +96,9 @@ async function deliverEmail(options) {
           secure: cfg.secure,
           tls: { servername: 'smtp.gmail.com' },
           auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
-          connectionTimeout: 7000,
-          greetingTimeout: 7000,
-          socketTimeout: 10000,
+          connectionTimeout: 4000,
+          greetingTimeout: 4000,
+          socketTimeout: 7000,
         });
         const info = await transporter.sendMail({ from, to, subject, html });
         return { delivered: true, via: `smtp-${cfg.port}`, info };
@@ -76,39 +109,10 @@ async function deliverEmail(options) {
     }
   }
 
-  if (process.env.MAIL_SECRET_KEY) {
-    const proxyUrl = process.env.VERCEL_MAIL_URL || 'https://intern-portal-flame.vercel.app/api/sendMail';
-    try {
-      const response = await fetch(proxyUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          to,
-          subject,
-          html,
-          secret: process.env.MAIL_SECRET_KEY,
-        }),
-      });
-      const text = await response.text();
-      let result = {};
-      try { result = JSON.parse(text); } catch { result = { error: text }; }
-      if (response.ok) {
-        return { delivered: true, via: 'vercel-proxy', info: result.info };
-      }
-      const proxyErr = result?.error || `HTTP ${response.status}`;
-      console.error('Vercel proxy mail error:', proxyErr);
-      return { delivered: false, via: '', error: smtpError ? `${smtpError}; proxy: ${proxyErr}` : proxyErr };
-    } catch (err) {
-      const proxyErr = err?.message || String(err);
-      console.error('sendMailProxy fetch error:', proxyErr);
-      return { delivered: false, via: '', error: smtpError ? `${smtpError}; proxy: ${proxyErr}` : proxyErr };
-    }
-  }
-
   return {
     delivered: false,
     via: '',
-    error: smtpError || 'Email credentials (EMAIL_USER/EMAIL_PASS or MAIL_SECRET_KEY) are not configured.',
+    error: [proxyError, smtpError].filter(Boolean).join('; ') || 'Email credentials (MAIL_SECRET_KEY or EMAIL_USER/EMAIL_PASS) are not configured.',
   };
 }
 
@@ -121,6 +125,19 @@ async function sendMailProxy(options, callback) {
     if (callback) callback(new Error(result.error || 'Email delivery failed.'), null);
   }
 }
+
+app.get('/', (req, res) => {
+  res.status(200).json({ ok: true, service: 'gspl-intern-portal-backend', status: 'up' });
+});
+
+app.get('/api/health', (req, res) => {
+  res.status(200).json({
+    ok: true,
+    status: 'up',
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.get("/verify-mail", async (req, res) => {
   const hasSmtp = Boolean(process.env.EMAIL_USER && process.env.EMAIL_PASS);
@@ -1275,43 +1292,47 @@ app.post('/api/portal/send-credentials', async (req, res) => {
       </div>
     `;
 
-    const result = await deliverEmail({ to: email, subject, html });
-
-    // Persist employee account to PocketBase so it is recorded in backend and accessible for login
-    try {
-      const pb = await getPb();
-      const cleanEmail = String(email).trim().toLowerCase();
-      const cleanId = String(internId).trim();
-      const matches = await pb.collection('applications').getFullList({
-        filter: pb.filter('email = {:e} || internId = {:i}', { e: cleanEmail, i: cleanId }),
-      });
-      if (matches.length > 0) {
-        await pb.collection('applications').update(matches[0].id, {
-          internId: cleanId,
-          role: role || matches[0].role || 'Full Stack Developer',
-          portalRole: portalRole || 'employee',
-          password,
-          status: 'approved',
-          adminApproval: 'approved',
-          hrApproval: 'approved',
+    const persistToPb = async () => {
+      try {
+        const pb = await getPb();
+        const cleanEmail = String(email).trim().toLowerCase();
+        const cleanId = String(internId).trim();
+        const matches = await pb.collection('applications').getFullList({
+          filter: pb.filter('email = {:e} || internId = {:i}', { e: cleanEmail, i: cleanId }),
         });
-      } else {
-        await pb.collection('applications').create({
-          name: String(name).trim(),
-          email: cleanEmail,
-          internId: cleanId,
-          role: role || 'Full Stack Developer',
-          portalRole: portalRole || 'employee',
-          password,
-          status: 'approved',
-          adminApproval: 'approved',
-          hrApproval: 'approved',
-          isTeamLeader: portalRole === 'team-leader',
-        });
+        if (matches.length > 0) {
+          await pb.collection('applications').update(matches[0].id, {
+            internId: cleanId,
+            role: role || matches[0].role || 'Full Stack Developer',
+            portalRole: portalRole || 'employee',
+            password,
+            status: 'approved',
+            adminApproval: 'approved',
+            hrApproval: 'approved',
+          });
+        } else {
+          await pb.collection('applications').create({
+            name: String(name).trim(),
+            email: cleanEmail,
+            internId: cleanId,
+            role: role || 'Full Stack Developer',
+            portalRole: portalRole || 'employee',
+            password,
+            status: 'approved',
+            adminApproval: 'approved',
+            hrApproval: 'approved',
+            isTeamLeader: portalRole === 'team-leader',
+          });
+        }
+      } catch (saveErr) {
+        console.warn('Could not persist employee record to PocketBase:', saveErr.message);
       }
-    } catch (saveErr) {
-      console.warn('Could not persist employee record to PocketBase:', saveErr.message);
-    }
+    };
+
+    const [result] = await Promise.all([
+      deliverEmail({ to: email, subject, html }),
+      persistToPb(),
+    ]);
 
     return res.status(200).json({
       ok: true,
@@ -1681,4 +1702,15 @@ initPb()
 
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
+
+  // Keep-alive ping when running on Render (uses RENDER_EXTERNAL_URL or KEEP_ALIVE_URL)
+  const keepAliveTarget = process.env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL;
+  if (keepAliveTarget) {
+    const healthUrl = `${keepAliveTarget.replace(/\/+$/, '')}/api/health`;
+    setInterval(() => {
+      fetch(healthUrl)
+        .then((r) => console.log(`[keep-alive] Pinged ${healthUrl} -> ${r.status}`))
+        .catch((err) => console.warn('[keep-alive] Ping failed:', err.message));
+    }, 10 * 60 * 1000);
+  }
 });

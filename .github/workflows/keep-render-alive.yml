@@ -1,0 +1,17 @@
+name: Keep Render Backend Awake
+
+on:
+  schedule:
+    # Ping every 10 minutes to prevent Render free-tier 15-minute idle spin-down
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-render:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render /api/health
+        run: |
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 60 --retry 2 "https://intern-portal-p3io.onrender.com/api/health")
+          echo "Render health response HTTP status: $STATUS"
+          test "$STATUS" = "200"
