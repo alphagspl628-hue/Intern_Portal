@@ -6,6 +6,7 @@ import { useToast } from './Toast';
 import { isBlank, toDateTimeLocal } from './validation';
 import PortalLayout from './components/PortalLayout';
 import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from './components/EmployeeDocumentsPanel';
+import DailyWorkReportPanel from './components/DailyWorkReportPanel';
 import { sendPortalNotification } from './utils/portalMail';
 import { usePortalStore, clearPortalSession, getSessionUser } from './data/portalStore';
 
@@ -306,6 +307,7 @@ const TeamLeaderDashboard = () => {
     { key: 'Teams', icon: 'groups', sub: 'Team members, Vice Team Leader assignment, and today’s attendance.' },
     { key: 'Meetings', icon: 'event', sub: 'Schedule meetings targeted by member role and project requirements.' },
     { key: 'Tasks', icon: 'assignment', sub: 'Project assignment, task delegation, and deadline monitoring.' },
+    { key: 'Daily Report', icon: 'edit_note', sub: 'Share what you are going to work on today directly with Super Admin.' },
     { key: 'Submissions', icon: 'task_alt', badge: pendingSubs.length, sub: 'Review deliverable submissions from your team members.' },
     { key: 'Documents', icon: 'description', badge: myIssuedDocs.length, sub: 'View and download your official Offer Letter & Certificate of Appreciation.' },
   ];
@@ -763,6 +765,17 @@ const TeamLeaderDashboard = () => {
             </div>
           )}
         </section>
+      )}
+
+      {tab === 'Daily Report' && (
+        <DailyWorkReportPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          employee={leaderProfile}
+          portalRole="team-leader"
+          searchQuery={search}
+        />
       )}
 
       {tab === 'Documents' && (

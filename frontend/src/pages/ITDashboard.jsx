@@ -9,6 +9,7 @@ import DocumentTemplate, {
   upsertDocument,
   printSinglePagePdf,
 } from '../components/DocumentTemplate';
+import DailyWorkReportPanel from '../components/DailyWorkReportPanel';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
 const ITDashboard = () => {
@@ -263,6 +264,7 @@ const ITDashboard = () => {
   const TABS = [
     { key: 'Offer letter and Certificate', icon: 'workspace_premium', sub: 'Generate, verify, and issue GSPL Offer Letters and Certificates.' },
     { key: 'Employee Onboarding', icon: 'badge', badge: onboardingRecords.filter((r) => r.status === 'Onboarding').length, sub: 'IT provisioning checklists, employee termination, and system maintenance.' },
+    { key: 'Daily Report', icon: 'edit_note', sub: 'Submit what you are going to work on today directly to Super Admin.' },
     { key: 'Audit Logs', icon: 'policy', sub: 'Immutable security & operational audit trail across all portals.' },
   ];
 
@@ -732,6 +734,22 @@ const ITDashboard = () => {
             </div>
           )}
         </div>
+      )}
+
+      {tab === 'Daily Report' && (
+        <DailyWorkReportPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          employee={{
+            internId: session.userId || 'EMP-2026-0005',
+            name: session.name || 'Siddharth Menon',
+            email: session.email || 'it@gspl.in',
+            role: 'IT Operations',
+          }}
+          portalRole="it"
+          searchQuery={search}
+        />
       )}
 
       {tab === 'Audit Logs' && (

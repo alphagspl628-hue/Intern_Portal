@@ -520,6 +520,52 @@ const INITIAL_STATE = {
       severity: 'info',
     },
   ],
+  workReports: [
+    {
+      _id: 'rep-seed-1',
+      employeeId: 'EMP-2026-0004',
+      employeeName: 'Priya Nair',
+      employeeEmail: 'priya@gspl.in',
+      role: 'Full Stack Developer',
+      portalRole: 'employee',
+      teamName: 'Core Attendance Platform',
+      reportDate: todayISO(),
+      workMode: 'Hybrid',
+      projectId: 'proj-1',
+      projectName: 'GSPL Attendance & Shift Engine',
+      todayPlan: '1. Complete shift validation edge-cases in Clock-In widget.\n2. Write unit tests for leave regularization API.\n3. Sync with Rohan on responsive table tokens.',
+      yesterdayCompleted: 'Delivered Clock-In Prototype v1 and fixed timer display.',
+      blockers: '',
+      plannedHours: 8,
+      status: 'Submitted',
+      adminFeedback: '',
+      reviewedBy: '',
+      reviewedAt: '',
+      submittedAt: new Date().toISOString(),
+    },
+    {
+      _id: 'rep-seed-2',
+      employeeId: 'EMP-2026-0003',
+      employeeName: 'Aarav Sharma',
+      employeeEmail: 'aarav@gspl.in',
+      role: 'Full Stack Developer',
+      portalRole: 'team-leader',
+      teamName: 'Core Attendance Platform',
+      reportDate: todayISO(),
+      workMode: 'On-Site',
+      projectId: 'proj-1',
+      projectName: 'GSPL Attendance & Shift Engine',
+      todayPlan: '1. Review PR #48 from Priya and merge attendance state updates.\n2. Run 15-min sprint alignment sync at 4 PM.\n3. Assign next week deliverables.',
+      yesterdayCompleted: 'Reviewed team onboarding milestones and finalized API spec.',
+      blockers: 'Need final sign-off on overtime calculation rules.',
+      plannedHours: 8,
+      status: 'Reviewed',
+      adminFeedback: 'Approved — proceed with PR #48 merge. Overtime rules finalized in HR policy doc.',
+      reviewedBy: 'Vikramaditya Rao',
+      reviewedAt: new Date().toISOString(),
+      submittedAt: addDaysISO(-0.1),
+    },
+  ],
   notifications: [
     {
       _id: 'notif-1',
@@ -597,11 +643,12 @@ export function usePortalStore() {
   // Quietly merges live backend records if the Express server is reachable.
   const syncFromBackend = useCallback(async () => {
     try {
-      const [appsRes, projRes, teamRes, roleRes] = await Promise.allSettled([
+      const [appsRes, projRes, teamRes, roleRes, repRes] = await Promise.allSettled([
         axios.get(`${API}/api/applications`, { timeout: 2500 }),
         axios.get(`${API}/api/projects`, { timeout: 2500 }),
         axios.get(`${API}/api/teams`, { timeout: 2500 }),
         axios.get(`${API}/api/roles`, { timeout: 2500 }),
+        axios.get(`${API}/api/work-reports`, { timeout: 2500 }),
       ]);
       updateStore((prev) => {
         const next = { ...prev };
@@ -640,6 +687,14 @@ export function usePortalStore() {
         }
         if (roleRes.status === 'fulfilled' && Array.isArray(roleRes.value.data) && roleRes.value.data.length > 0) {
           next.roles = roleRes.value.data;
+        }
+        if (repRes.status === 'fulfilled' && Array.isArray(repRes.value.data) && repRes.value.data.length > 0) {
+          const remoteById = new Map(repRes.value.data.map((r) => [r._id, r]));
+          const localList = prev.workReports || [];
+          const localOnly = localList.filter((r) => !remoteById.has(r._id));
+          next.workReports = [...repRes.value.data, ...localOnly].sort(
+            (a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0)
+          );
         }
         return next;
       });

@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { isBlank, toDateTimeLocal } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
+import DailyWorkReportPanel from '../components/DailyWorkReportPanel';
 import { sendPortalNotification, sendDirectEmail } from '../utils/portalMail';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
@@ -322,6 +323,7 @@ const HRDashboard = () => {
     { key: 'Employees & Access', icon: 'person_add', sub: 'Add joining employees, assign working roles, and send login credentials.' },
     { key: 'Meetings', icon: 'event', sub: 'Schedule candidate interviews and HR check-ins.' },
     { key: 'Progress', icon: 'monitoring', sub: 'Organization-wide work progress, task completion, and leave requests.' },
+    { key: 'Daily Report', icon: 'edit_note', sub: 'Submit what you are going to work on today directly to Super Admin.' },
     { key: 'Mail', icon: 'mail', sub: 'Gmail Integration for interview invites, onboarding, and candidate outreach.' },
   ];
 
@@ -846,6 +848,22 @@ const HRDashboard = () => {
             )}
           </section>
         </div>
+      )}
+
+      {tab === 'Daily Report' && (
+        <DailyWorkReportPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          employee={{
+            internId: session.userId || 'EMP-2026-0002',
+            name: session.name || 'Neha Kapoor',
+            email: session.email || 'hr@gspl.in',
+            role: 'HR Manager',
+          }}
+          portalRole="hr"
+          searchQuery={search}
+        />
       )}
 
       {tab === 'Employees & Access' && (

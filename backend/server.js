@@ -1,6 +1,8 @@
 require('dotenv').config();
 const dns = require('dns');
 dns.setDefaultResultOrder('ipv4first');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const multer = require('multer');
@@ -1057,6 +1059,96 @@ app.get('/api/applications/:id/resume', async (req, res) => {
   } catch (error) {
     console.error('Error generating resume URL:', error);
     res.status(500).json({ error: 'Server error fetching resume.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Daily Work Reports (JSON-backed + synced across portals)
+// ---------------------------------------------------------------------------
+
+const WORK_REPORTS_FILE = path.join(__dirname, 'pb_data', 'work_reports.json');
+
+function readWorkReportsDisk() {
+  try {
+    if (!fs.existsSync(WORK_REPORTS_FILE)) return [];
+    const raw = fs.readFileSync(WORK_REPORTS_FILE, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeWorkReportsDisk(list) {
+  try {
+    fs.mkdirSync(path.dirname(WORK_REPORTS_FILE), { recursive: true });
+    fs.writeFileSync(WORK_REPORTS_FILE, JSON.stringify(list, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Could not write work_reports.json:', err.message);
+  }
+}
+
+app.get('/api/work-reports', (req, res) => {
+  try {
+    const reports = readWorkReportsDisk().sort(
+      (a, b) => new Date(b.submittedAt || 0) - new Date(a.submittedAt || 0)
+    );
+    res.status(200).json(reports);
+  } catch (error) {
+    console.error('Error reading work reports:', error);
+    res.status(500).json({ error: 'Server error reading work reports.' });
+  }
+});
+
+app.post('/api/work-reports', (req, res) => {
+  try {
+    const payload = req.body || {};
+    if (!payload.employeeId || !payload.todayPlan) {
+      return res.status(400).json({ error: 'employeeId and todayPlan are required.' });
+    }
+    const list = readWorkReportsDisk();
+    const recordId = payload._id || `rep-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const record = {
+      ...payload,
+      _id: recordId,
+      status: payload.status || 'Submitted',
+      submittedAt: payload.submittedAt || new Date().toISOString(),
+    };
+    const idx = list.findIndex((r) => r._id === recordId);
+    const next = idx === -1 ? [record, ...list] : list.map((r, i) => (i === idx ? record : r));
+    writeWorkReportsDisk(next);
+    res.status(201).json(record);
+  } catch (error) {
+    console.error('Error saving work report:', error);
+    res.status(500).json({ error: 'Server error saving work report.' });
+  }
+});
+
+app.patch('/api/work-reports/:id', (req, res) => {
+  try {
+    const list = readWorkReportsDisk();
+    const idx = list.findIndex((r) => r._id === req.params.id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Work report not found.' });
+    }
+    const updated = { ...list[idx], ...(req.body || {}) };
+    list[idx] = updated;
+    writeWorkReportsDisk(list);
+    res.status(200).json(updated);
+  } catch (error) {
+    console.error('Error updating work report:', error);
+    res.status(500).json({ error: 'Server error updating work report.' });
+  }
+});
+
+app.delete('/api/work-reports/:id', (req, res) => {
+  try {
+    const list = readWorkReportsDisk();
+    const next = list.filter((r) => r._id !== req.params.id);
+    writeWorkReportsDisk(next);
+    res.status(200).json({ message: 'Work report deleted.' });
+  } catch (error) {
+    res.status(500).json({ error: 'Server error deleting work report.' });
   }
 });
 

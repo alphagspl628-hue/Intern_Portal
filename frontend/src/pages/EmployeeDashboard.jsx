@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { isBlank } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeDocumentsPanel, { getEmployeeIssuedDocs } from '../components/EmployeeDocumentsPanel';
+import DailyWorkReportPanel from '../components/DailyWorkReportPanel';
 import { usePortalStore, clearPortalSession, getSessionUser } from '../data/portalStore';
 
 const EmployeeDashboard = () => {
@@ -197,6 +198,7 @@ const EmployeeDashboard = () => {
   const TABS = [
     { key: 'Teams', icon: 'groups', sub: 'Your Team Leader, fellow teammates, and scheduled team meetings.' },
     { key: 'Tasks', icon: 'assignment', badge: deadlines.length, sub: 'Assigned projects, task board, and upcoming deadlines.' },
+    { key: 'Daily Report', icon: 'edit_note', sub: 'Share what you are going to work on today directly with Super Admin.' },
     { key: 'Submissions', icon: 'upload_file', sub: 'Submit work deliverables and track Team Leader review feedback.' },
     { key: 'Attendance', icon: 'schedule', sub: 'Daily check-in/out, work mode, attendance history, and leave requests.' },
     { key: 'Documents', icon: 'description', badge: myIssuedDocs.length, sub: 'View and download your official Offer Letter & Certificate of Appreciation.' },
@@ -679,6 +681,17 @@ const EmployeeDashboard = () => {
             </section>
           </div>
         </div>
+      )}
+
+      {tab === 'Daily Report' && (
+        <DailyWorkReportPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          employee={me}
+          portalRole="employee"
+          searchQuery={search}
+        />
       )}
 
       {tab === 'Documents' && (

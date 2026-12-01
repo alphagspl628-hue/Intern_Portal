@@ -6,6 +6,7 @@ import { useToast } from '../Toast';
 import { isBlank, toDateTimeLocal } from '../validation';
 import PortalLayout from '../components/PortalLayout';
 import EmployeeAccessPanel from '../components/EmployeeAccessPanel';
+import AdminWorkReportsPanel from '../components/AdminWorkReportsPanel';
 import { sendPortalNotification } from '../utils/portalMail';
 import DocumentTemplate, {
   groupDocumentsByEmployee,
@@ -118,11 +119,12 @@ const SuperAdminDashboard = () => {
 
   if (!authed) return <Navigate to="/login" replace />;
 
-  const { applications, projects, teams, tasks, meetings, documents, attendance, notifications } = store;
+  const { applications, projects, teams, tasks, meetings, documents, attendance, notifications, workReports = [] } = store;
   const approvedStaff = applications.filter((a) => a.status === 'approved' && a.internId);
   const pendingDual = applications.filter(
     (a) => a.hrApproval === 'approved' && a.adminApproval !== 'approved' && a.status !== 'rejected'
   );
+  const pendingWorkReportsCount = workReports.filter((r) => r.status !== 'Reviewed').length;
 
   const q = search.trim().toLowerCase();
   const matchesQuery = (...fields) =>
@@ -753,6 +755,7 @@ const SuperAdminDashboard = () => {
     { key: 'Projects', icon: 'folder_open', sub: 'Create new project requirements and track program delivery.' },
     { key: 'Team Leaders', icon: 'groups', sub: 'Manage Team Leaders, Vice Leaders, and their assigned members.' },
     { key: 'Employees & Access', icon: 'person_add', sub: 'Onboard joining employees, assign working roles, and send login credentials.' },
+    { key: 'Work Reports', icon: 'fact_check', badge: pendingWorkReportsCount, sub: 'Receive and review daily work plans submitted by employees, Team Leaders, HR, and IT.' },
     { key: 'Meetings', icon: 'event', sub: 'Schedule all-programs, leadership, and review meetings.' },
     { key: 'Offer Letter', icon: 'description', sub: 'Co-sign offer letters and monitor IT document issuance.' },
   ];
@@ -799,70 +802,112 @@ const SuperAdminDashboard = () => {
       stats={tab === 'All Programs' ? stats : undefined}
     >
       {tab === 'All Programs' && (
-        <div className="two-col-equal">
+        <div>
+          <div className="two-col-equal">
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Dual Approval Queue</h3>
+                <button type="button" className="btn-mini" onClick={() => setTab('Application Approval')}>
+                  Review all ({pendingDual.length})
+                </button>
+              </div>
+              {pendingDual.length === 0 ? (
+                <p className="muted">All HR-verified applicants have been processed.</p>
+              ) : (
+                <div className="card-list">
+                  {pendingDual.map((app) => (
+                    <div className="mini-card column" key={app._id}>
+                      <div className="mini-card-head">
+                        <div>
+                          <strong>{app.name}</strong>
+                          <div className="muted small">{app.role} · {app.college}</div>
+                        </div>
+                        <span className="status-pill" style={{ background: '#7b2fb5' }}>HR Verified</span>
+                      </div>
+                      <div className="dual-stepper">
+                        <span className="step-chip done">1. HR Approved</span>
+                        <span className="step-chip waiting">2. Super Admin Pending</span>
+                      </div>
+                      <div className="row-actions" style={{ marginTop: 8 }}>
+                        <button type="button" className="btn-mini approve" onClick={() => finalApproveApplicant(app)}>
+                          <span className="material-symbols-outlined">verified</span>Final Approve
+                        </button>
+                        <button type="button" className="btn-mini danger" onClick={() => rejectApplicant(app)}>
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <section className="panel">
+              <div className="panel-head">
+                <h3>Program Projects</h3>
+                <button type="button" className="btn-mini" onClick={() => setTab('Projects')}>
+                  Manage ({projects.length})
+                </button>
+              </div>
+              <div className="card-list">
+                {projects.slice(0, 4).map((p) => {
+                  const pTasks = tasks.filter((t) => t.projectId === p._id);
+                  const doneCount = pTasks.filter((t) => t.status === 'done').length;
+                  const pct = pTasks.length ? Math.round((doneCount / pTasks.length) * 100) : 0;
+                  return (
+                    <div className="mini-card column" key={p._id}>
+                      <div className="mini-card-head">
+                        <strong>{p.name}</strong>
+                        <span className="status-pill" style={{ background: STATUS_COLORS[p.status] || '#888' }}>{p.status}</span>
+                      </div>
+                      <div className="muted small">{p.program} · Priority: {p.priority}</div>
+                      <div className="progress-bar"><span style={{ width: `${pct}%` }} /></div>
+                      <div className="muted small">{doneCount}/{pTasks.length} tasks done ({pct}%)</div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+
           <section className="panel">
             <div className="panel-head">
-              <h3>Dual Approval Queue</h3>
-              <button type="button" className="btn-mini" onClick={() => setTab('Application Approval')}>
-                Review all ({pendingDual.length})
+              <div>
+                <h3>Latest Daily Work Reports Received</h3>
+                <p className="muted small" style={{ marginTop: 4 }}>
+                  What employees plan to work on today · {pendingWorkReportsCount} awaiting your review
+                </p>
+              </div>
+              <button type="button" className="btn-mini approve" onClick={() => setTab('Work Reports')}>
+                <span className="material-symbols-outlined">fact_check</span>
+                Open Work Reports ({workReports.length})
               </button>
             </div>
-            {pendingDual.length === 0 ? (
-              <p className="muted">All HR-verified applicants have been processed.</p>
+            {workReports.length === 0 ? (
+              <p className="muted">No daily work reports submitted yet.</p>
             ) : (
               <div className="card-list">
-                {pendingDual.map((app) => (
-                  <div className="mini-card column" key={app._id}>
+                {workReports.slice(0, 3).map((rep) => (
+                  <div className="mini-card column" key={rep._id}>
                     <div className="mini-card-head">
                       <div>
-                        <strong>{app.name}</strong>
-                        <div className="muted small">{app.role} · {app.college}</div>
+                        <strong>{rep.employeeName}</strong>{' '}
+                        <span className="muted small">({rep.employeeId}) · {rep.role} · {rep.reportDate}</span>
                       </div>
-                      <span className="status-pill" style={{ background: '#7b2fb5' }}>HR Verified</span>
+                      <span
+                        className="status-pill"
+                        style={{ background: rep.status === 'Reviewed' ? '#2f9e5b' : '#2f6fb5' }}
+                      >
+                        {rep.status === 'Reviewed' ? 'Reviewed' : 'New Report'}
+                      </span>
                     </div>
-                    <div className="dual-stepper">
-                      <span className="step-chip done">1. HR Approved</span>
-                      <span className="step-chip waiting">2. Super Admin Pending</span>
-                    </div>
-                    <div className="row-actions" style={{ marginTop: 8 }}>
-                      <button type="button" className="btn-mini approve" onClick={() => finalApproveApplicant(app)}>
-                        <span className="material-symbols-outlined">verified</span>Final Approve
-                      </button>
-                      <button type="button" className="btn-mini danger" onClick={() => rejectApplicant(app)}>
-                        Reject
-                      </button>
+                    <div className="muted small" style={{ marginTop: 6, whiteSpace: 'pre-line' }}>
+                      {rep.todayPlan}
                     </div>
                   </div>
                 ))}
               </div>
             )}
-          </section>
-
-          <section className="panel">
-            <div className="panel-head">
-              <h3>Program Projects</h3>
-              <button type="button" className="btn-mini" onClick={() => setTab('Projects')}>
-                Manage ({projects.length})
-              </button>
-            </div>
-            <div className="card-list">
-              {projects.slice(0, 4).map((p) => {
-                const pTasks = tasks.filter((t) => t.projectId === p._id);
-                const doneCount = pTasks.filter((t) => t.status === 'done').length;
-                const pct = pTasks.length ? Math.round((doneCount / pTasks.length) * 100) : 0;
-                return (
-                  <div className="mini-card column" key={p._id}>
-                    <div className="mini-card-head">
-                      <strong>{p.name}</strong>
-                      <span className="status-pill" style={{ background: STATUS_COLORS[p.status] || '#888' }}>{p.status}</span>
-                    </div>
-                    <div className="muted small">{p.program} · Priority: {p.priority}</div>
-                    <div className="progress-bar"><span style={{ width: `${pct}%` }} /></div>
-                    <div className="muted small">{doneCount}/{pTasks.length} tasks done ({pct}%)</div>
-                  </div>
-                );
-              })}
-            </div>
           </section>
         </div>
       )}
@@ -1786,6 +1831,16 @@ const SuperAdminDashboard = () => {
             </div>
           )}
         </section>
+      )}
+
+      {tab === 'Work Reports' && (
+        <AdminWorkReportsPanel
+          store={store}
+          updateStore={updateStore}
+          addAuditLog={addAuditLog}
+          actorName={session.name || 'Super Admin'}
+          searchQuery={search}
+        />
       )}
 
       {tab === 'Employees & Access' && (
