@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { API } from '../config';
 
-const STORAGE_KEY = 'gspl_internal_portal_live_v1';
+const STORAGE_KEY = 'gspl_internal_portal_clean_v1';
 
 const INITIAL_STATE = {
   roles: [
@@ -38,6 +38,7 @@ const INITIAL_STATE = {
 function clearLegacyDemoKeys() {
   try {
     localStorage.removeItem('gspl_internal_portal_v2');
+    localStorage.removeItem('gspl_internal_portal_live_v1');
     localStorage.removeItem('gspl_allocated_emp_ids');
   } catch {
     // Ignore storage errors
