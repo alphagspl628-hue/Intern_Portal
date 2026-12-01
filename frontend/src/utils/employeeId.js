@@ -3,9 +3,7 @@
 // collide with seeded accounts, backend PocketBase records, or historical IDs.
 
 export const RESERVED_PORTAL_IDS = [
-  'EMP-2026-0001', // Super Admin (Vikramaditya Rao)
-  'EMP-2026-0002', // HR Manager (Neha Kapoor)
-  'EMP-2026-0005', // IT Admin (Siddharth Menon)
+  'EMP-2026-0001', // Admin / Super Admin
 ];
 
 export const HISTORICAL_BACKEND_IDS = [];
@@ -96,8 +94,8 @@ export function getNextEmployeeId(store, extraIds = []) {
   const year = new Date().getFullYear();
   const taken = getAllTakenEmployeeIds(store, extraIds);
 
-  // System portal accounts (Super Admin: 1, HR: 2, IT: 5) are permanently reserved
-  const usedNums = new Set([1, 2, 5]);
+  // Admin / Super Admin account (1) is permanently reserved
+  const usedNums = new Set([1]);
 
   taken.forEach((id) => {
     const num = extractSequenceNumber(id);

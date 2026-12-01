@@ -14,13 +14,7 @@ const ROLE_ROUTES = {
   it: '/it',
 };
 
-const ROLE_PASSWORDS = {
-  'super-admin': 'admin123',
-  hr: 'hr123',
-  'team-leader': 'tl123',
-  employee: 'emp123',
-  it: 'it123',
-};
+const ADMIN_DEFAULT_PASSWORD = 'admin123';
 
 const Login = () => {
   const navigate = useNavigate();
@@ -63,24 +57,7 @@ const Login = () => {
         name: 'Vikramaditya Rao',
         email: val.includes('@') ? val : 'superadmin@gspl.in',
         id: 'EMP-2026-0001',
-      };
-    }
-
-    if (val === 'hr' || val === 'emp-2026-0002' || val.startsWith('hr@')) {
-      return {
-        role: 'hr',
-        name: 'Neha Kapoor',
-        email: val.includes('@') ? val : 'hr@gspl.in',
-        id: 'EMP-2026-0002',
-      };
-    }
-
-    if (val === 'it' || val === 'emp-2026-0005' || val.startsWith('it@') || val.startsWith('it-ops@')) {
-      return {
-        role: 'it',
-        name: 'Siddharth Menon',
-        email: val.includes('@') ? val : 'it@gspl.in',
-        id: 'EMP-2026-0005',
+        password: ADMIN_DEFAULT_PASSWORD,
       };
     }
 
@@ -105,14 +82,7 @@ const Login = () => {
       };
     }
 
-    return {
-      role: 'employee',
-      name: val.includes('@') ? val.split('@')[0] : 'GSPL Employee',
-      email: val.includes('@') ? val : `${val}@gspl.in`,
-      id: val.includes('@') ? 'EMP-2026-0004' : rawId.trim().toUpperCase(),
-      password: '',
-      fromLocalStore: false,
-    };
+    return null;
   };
 
   const submit = async (e) => {
@@ -133,7 +103,7 @@ const Login = () => {
     try {
       // If this user was created/updated in the local portal store with a custom password or role,
       // verify against their assigned credentials first so newly onboarded employees can log in immediately.
-      if (localAccount.fromLocalStore && localAccount.password) {
+      if (localAccount?.fromLocalStore && localAccount.password) {
         if (password !== localAccount.password) {
           throw new Error('Invalid password for this account.');
         }
@@ -166,57 +136,34 @@ const Login = () => {
       } catch (portalErr) {
         // Fall back to local store when backend doesn't have the record or PocketBase isn't configured.
         const st = portalErr.response?.status;
-        if (portalErr.response && st !== 404 && !(localAccount.fromLocalStore && st === 500)) {
+        if (portalErr.response && st !== 404 && !(localAccount?.fromLocalStore && st === 500)) {
           throw portalErr;
         }
       }
 
-      // 2. Fallback to legacy backend endpoints + local role credential verification
-      const account = localAccount;
-      const expectedPassword = account.password || ROLE_PASSWORDS[account.role];
+      // 2. Offline / local fallback: only Admin / Super Admin or onboarded employees in local store
+      if (!localAccount) {
+        throw new Error('Account not found. Only Admin / Super Admin or onboarded employees can sign in.');
+      }
 
-      if (account.role === 'super-admin') {
+      if (localAccount.role === 'super-admin') {
         try {
           await axios.post(`${API}/api/admin/login`, { password }, { timeout: 3000 });
         } catch (err) {
-          if (err.response && !account.fromLocalStore) throw err;
-          if (password !== expectedPassword) {
-            throw new Error('Invalid Super Admin password.');
+          if (err.response && !localAccount.fromLocalStore) throw err;
+          if (password !== ADMIN_DEFAULT_PASSWORD) {
+            throw new Error('Invalid Admin / Super Admin password.');
           }
         }
-      } else if (account.role === 'hr' || account.role === 'it') {
-        if (password !== expectedPassword) {
-          throw new Error(`Invalid ${account.role.toUpperCase()} password.`);
-        }
-      } else if (account.role === 'team-leader' || account.role === 'employee') {
-        try {
-          const res = await axios.post(
-            `${API}/api/intern/login`,
-            { email: account.email, internId: account.id, password },
-            { timeout: 3000 }
-          );
-          if (res.data?.internId) {
-            account.id = res.data.internId;
-            account.name = res.data.name || account.name;
-            account.role = res.data.isTeamLeader ? 'team-leader' : 'employee';
-          }
-        } catch (err) {
-          if (err.response && err.response.status !== 404 && err.response.status !== 401 && err.response.status !== 500) {
-            throw err;
-          }
-        }
-        if (password !== expectedPassword) {
-          throw new Error(
-            account.role === 'team-leader'
-              ? 'Invalid Team Leader password.'
-              : 'Invalid Employee password.'
-          );
+      } else {
+        if (!localAccount.password || password !== localAccount.password) {
+          throw new Error('Invalid credentials. Please check your ID/email and password.');
         }
       }
 
-      persistSession(account.role, account);
-      toast.success(`Welcome, ${account.name}.`);
-      navigate(ROLE_ROUTES[account.role] || '/employee');
+      persistSession(localAccount.role, localAccount);
+      toast.success(`Welcome, ${localAccount.name}.`);
+      navigate(ROLE_ROUTES[localAccount.role] || '/employee');
     } catch (err) {
       const msg = apiError(err, 'Invalid credentials. Please check your ID/email and password.');
       setError(msg);

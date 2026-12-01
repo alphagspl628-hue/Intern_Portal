@@ -221,12 +221,12 @@ async function addInternToProject(pb, projectId, internId) {
   }
 }
 
-// Generate the next employee/intern ID for the current year, e.g. EMP-2026-0003.
-// Scans across all applications and reserves system accounts (1: Super Admin, 2: HR, 5: IT).
+// Generate the next employee/intern ID for the current year, e.g. EMP-2026-0002.
+// Scans across all applications and reserves system account (1: Admin / Super Admin).
 async function generateInternId(pb) {
   const year = new Date().getFullYear();
   const prefix = `EMP-${year}-`;
-  const usedNums = new Set([1, 2, 5]);
+  const usedNums = new Set([1]);
   try {
     const existing = await pb.collection('applications').getFullList();
     existing.forEach((a) => {
@@ -1174,16 +1174,10 @@ app.delete('/api/work-reports/:id', (req, res) => {
 
 const PORTAL_PASSWORDS = {
   'super-admin': ADMIN_PASSWORD,
-  hr: process.env.HR_PASSWORD || 'hr123',
-  'team-leader': process.env.TL_PASSWORD || 'tl123',
-  employee: process.env.EMP_PASSWORD || 'emp123',
-  it: process.env.IT_PASSWORD || 'it123',
 };
 
 const PORTAL_ACCOUNTS = [
   { id: 'EMP-2026-0001', email: 'superadmin@gspl.in', name: 'Vikramaditya Rao', role: 'super-admin', aliases: ['admin', 'superadmin', 'admin@gspl.in'] },
-  { id: 'EMP-2026-0002', email: 'hr@gspl.in', name: 'Neha Kapoor', role: 'hr', aliases: ['hr'] },
-  { id: 'EMP-2026-0005', email: 'it@gspl.in', name: 'Siddharth Menon', role: 'it', aliases: ['it', 'it-ops@gspl.in'] },
 ];
 
 // Unified portal login — supports Employee Code or Work Email ID + Password
@@ -1241,8 +1235,8 @@ app.post('/api/portal/login', async (req, res) => {
         : appRecord.isTeamLeader
         ? 'team-leader'
         : 'employee');
-    const expectedPassword = appRecord.password || PORTAL_PASSWORDS[role];
-    if (password !== expectedPassword) {
+    const expectedPassword = appRecord.password;
+    if (!expectedPassword || password !== expectedPassword) {
       return res.status(401).json({ error: 'Invalid password.' });
     }
 
