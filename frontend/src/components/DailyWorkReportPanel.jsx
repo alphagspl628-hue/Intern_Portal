@@ -197,7 +197,7 @@ const DailyWorkReportPanel = ({
   };
 
   return (
-    <div className="two-col">
+    <div className="two-col-equal">
       <section className="panel">
         <div className="panel-head">
           <div>
@@ -213,7 +213,7 @@ const DailyWorkReportPanel = ({
           )}
         </div>
 
-        <form onSubmit={handleSubmit}>
+        <form className="form-stack" onSubmit={handleSubmit}>
           <div className="form-row">
             <div className="form-field">
               <label htmlFor="wr-date">Report Date <span className="req">*</span></label>
@@ -239,7 +239,7 @@ const DailyWorkReportPanel = ({
             </div>
           </div>
 
-          <div className="form-row">
+          <div className="form-row-wide">
             <div className="form-field">
               <label htmlFor="wr-project">Project / Focus Area</label>
               <select
@@ -268,7 +268,7 @@ const DailyWorkReportPanel = ({
           </div>
 
           {myOpenTasks.length > 0 && (
-            <div style={{ marginBottom: 12 }}>
+            <div>
               <div className="muted small" style={{ marginBottom: 6, fontWeight: 700 }}>
                 Quick-add from your assigned open tasks:
               </div>
@@ -295,7 +295,8 @@ const DailyWorkReportPanel = ({
             <textarea
               id="wr-today"
               rows={4}
-              placeholder="e.g.&#10;1. Finish API integration for attendance page&#10;2. Test edge-cases & push PR&#10;3. Join 4 PM sprint sync"
+              style={{ minHeight: 112, lineHeight: 1.5 }}
+              placeholder="List the tasks, deliverables, or meetings you plan to complete today (e.g. Finish attendance API integration, test edge-cases, push PR)..."
               value={form.todayPlan}
               onChange={(e) => setForm({ ...form, todayPlan: e.target.value })}
               required
@@ -307,6 +308,7 @@ const DailyWorkReportPanel = ({
             <textarea
               id="wr-yesterday"
               rows={2}
+              style={{ minHeight: 74, lineHeight: 1.5 }}
               placeholder="Briefly mention tasks completed yesterday or progress carried forward..."
               value={form.yesterdayCompleted}
               onChange={(e) => setForm({ ...form, yesterdayCompleted: e.target.value })}
@@ -323,7 +325,7 @@ const DailyWorkReportPanel = ({
             />
           </div>
 
-          <button type="submit" disabled={submitting}>
+          <button type="submit" disabled={submitting} style={{ marginTop: 4 }}>
             <span className="material-symbols-outlined">send</span>
             {submitting ? 'Sending...' : editingId ? 'Update Report' : 'Send Report to Admin'}
           </button>

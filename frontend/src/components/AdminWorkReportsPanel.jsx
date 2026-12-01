@@ -278,16 +278,24 @@ const AdminWorkReportsPanel = ({
                     </div>
                   )}
 
-                  <div className="form-row" style={{ marginTop: 12, alignItems: 'center' }}>
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexWrap: 'wrap',
+                      gap: 10,
+                      marginTop: 12,
+                      alignItems: 'center',
+                    }}
+                  >
                     <input
                       placeholder="Add optional remark or acknowledgement for employee..."
                       value={feedbackDraft[rep._id] ?? rep.adminFeedback ?? ''}
                       onChange={(e) =>
                         setFeedbackDraft((prev) => ({ ...prev, [rep._id]: e.target.value }))
                       }
-                      style={{ marginBottom: 0 }}
+                      style={{ marginBottom: 0, flex: '1 1 260px', minWidth: 0 }}
                     />
-                    <div className="row-actions">
+                    <div className="row-actions" style={{ flexShrink: 0 }}>
                       <button
                         type="button"
                         className={`btn-mini ${isReviewed ? '' : 'approve'}`}
